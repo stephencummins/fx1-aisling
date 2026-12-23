@@ -41,28 +41,6 @@ static struct {
 
 static void usb_host_switch(uint32_t on) { if (!usb.detached) uh.want = on != 0; }   /* main loop: a request */
 
-/* Host (A-device) on USB0 (felucca-bsp chip/fm1_usb.h), the sequence of the AC79 SDK's usb_h_sie_init(0): D+ / D-
- * digital inputs with their pull-downs, no pull-ups, PHY on, SIE out of reset, VBUS valid, CID 0 (A-device). The caller
- * waits >= 20 ms after fm1_usb_reset and again after this before touching the SIE, then writes DEVCTL = 3. Nothing here
- * drives VBUS. */
-static void uh_attach(void *ep0)
-{
-    uint32_t n;
-    FM1_CLK_CON1 &= ~3u;                                /* USB clock = PLL48M */
-    FM1_USB_EP0_ADR = (uint32_t)(uintptr_t)ep0;
-    for (n = 1; n <= 3u; n++)
-        FM1_USB_EP_RADR(n) = (uint32_t)(uintptr_t)ep0;
-    FM1_USB_EP4_RADR = (uint32_t)(uintptr_t)ep0;
-    FM1_USB_CON0 = 0;
-    FM1_USB_CON1 = 0;
-    FM1_USB_IO_CON0 = 0;
-    FM1_USB_IO_CON0 |= (1u << 10) | (1u << 9) | (1u << 5) | (1u << 4);
-    FM1_USB_IO_CON0 &= ~((1u << 11) | (1u << 8));
-    FM1_USB_CON0 |= 0x25u;                              /* PHY_ON | USB_NRST | VBUS */
-}
-/* D+ / D- single-ended levels: both 0 = nothing attached, else a device pulls one up */
-static uint32_t uh_line(void) { return (FM1_USB_CON0 >> 16) & 3u; }
-
 /* ------------------------------------------------ main loop: control --- */
 static void uh_wait(uint32_t ms)                        /* main loop only */
 {
@@ -376,7 +354,7 @@ static void uh_host_up(void)
     usb.timeouts = 0;
     fm1_usb_reset();
     uh_wait(25);
-    uh_attach(ep0buf);
+    fm1_usb_host_attach(ep0buf);
     uh_wait(25);
     sie_wr(S_INTRUSBE, 0);
     sie_wr(S_INTRTX1E, 0);
@@ -483,7 +461,7 @@ static void usb_host_task(uint32_t now)
     if ((int32_t)(now - uh.t_ms) < 20 || (int32_t)(now - uh.retry_ms) < 0)
         return;
     uh.t_ms = now;
-    if (!uh_line()) {
+    if (!fm1_usb_host_line()) {
         uh.seen = 0;
         if (uh.line_idle < 5u) uh.line_idle++;
         if (uh.line_idle >= 5u) {                       /* debounce root disconnect while idle too */
@@ -563,7 +541,7 @@ static void uh_audio_rx(uint32_t csr)
 static void uh_poll(void)                               /* from usb_poll, outside the render; only while uh.run */
 {
     uint32_t csr;
-    if (!uh_line()) {
+    if (!fm1_usb_host_line()) {
         /* EOP also drives SE0 briefly. Require 8 ms of idle samples, not one sample during a packet. */
         if (++uh.line_idle >= 16u)
             uh_fail();

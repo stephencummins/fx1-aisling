@@ -709,7 +709,7 @@ static void knob_text(int k, char *b)
     } else if (k == K_FXDRY) {
         itoa_u((uint32_t)v, b);
     } else if (k == K_FXIN) {
-        const char *n = v ? "Card" : "Computer";
+        const char *n = v ? "Card" : "Mac/PC";
         while ((*b++ = *n++) != 0)
             ;
 #endif
