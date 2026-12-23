@@ -148,6 +148,10 @@ void fm1_timer5_irq(void)
         if (en_dbg.in_audio)                        /* (and the computer's packets in: EP3 only) */
             spk_service();
 #endif
+#if FELUCCA_HOST
+        if (en_dbg.in_audio)                        /* (or a sound card's, the port a host) */
+            usb_host_audio_poll();
+#endif
     }
     if (usb_due && !en_dbg.in_audio) {
         usb_due = 0;
@@ -348,6 +352,9 @@ static void fm1_main(void)
 
     for (;;) {
         fm1_wdt_feed();
+#if FELUCCA_HOST
+        usb_host_task(fm1_ms);
+#endif
         usb_retry(fm1_ms);
         if (fm1_ms > 30000u && bootguard.pending) {     /* a crash or hang in the first 30 s counts */
             bootguard.pending = 0;

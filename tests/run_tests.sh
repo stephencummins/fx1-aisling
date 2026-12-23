@@ -32,6 +32,13 @@ run usb-desc sh -c "$CC -O2 -w -DT_CDC=0 -Ifirmware/src -Ifirmware/hal -o $OUT/u
 run usb-desc-cdc sh -c "$CC -O2 -w -DT_CDC=1 -Ifirmware/src -Ifirmware/hal -o $OUT/usb_desc_cdc tests/host/usb_desc_test.c -lm && $OUT/usb_desc_cdc"
 run usb-desc-fx sh -c "$CC -O2 -w -DT_CDC=0 -DT_SPK=1 -Ifirmware/src -Ifirmware/hal -o $OUT/usb_desc_fx tests/host/usb_desc_test.c -lm && $OUT/usb_desc_fx"
 run spk sh -c "$CC -O2 -w -Ifirmware/src -Ifirmware/hal -o $OUT/spk_test tests/host/spk_test.c -lm && $OUT/spk_test"
+# the port as a host: usb.c built over a pretend SIE (the registers an array, sie_rd / sie_wr the test's)
+run usb-host sh -c "mkdir -p $OUT/uh/src $OUT/uh/hal && cp firmware/src/usb_host.c firmware/src/usb_host_desc.h $OUT/uh/src && \
+    sed -e 's/^static void sie_wr(/static void hw_sie_wr(/' -e 's/^static uint32_t sie_rd(/static uint32_t hw_sie_rd(/' \
+        firmware/src/usb.c >$OUT/uh/src/usb.c && cp firmware/hal/fm1_cc.h $OUT/uh/hal && \
+    sed -e 's/(volatile uint32_t \*)/(volatile uint32_t *)fake_reg(/' -e 's/^\(#define.*fake_reg([^/]*)\)/\1)/' -e 's/__asm__ volatile([^;]*;//' \
+        firmware/hal/fm1_usb.h >$OUT/uh/hal/fm1_usb.h && \
+    $CC -O2 -w -I$OUT/uh/src -o $OUT/usb_host_test tests/host/usb_host_test.c -lm && $OUT/usb_host_test"
 run amb sh -c "$CC -O2 -ffp-contract=off -std=c99 -Wall -Wextra -Wdouble-promotion -Werror -DEN_HOST -Ifirmware/src/dsp \
     -o $OUT/amb_test tests/host/amb_test.c firmware/src/dsp/amb.c -lm && $OUT/amb_test"
 run usbtap sh -c "$CC -O2 -ffp-contract=off -std=c99 -Wall -Wextra -Wdouble-promotion -Werror -DEN_HOST -Ifirmware/src/dsp \
@@ -68,6 +75,10 @@ mkdir -p build/scenarios/fx                      # AISLING FX-1's screen, in eac
 for st in 0 1 2 3; do
     mkdir -p "build/scenarios/fx/$st"
     run "scenario-fx-$st" env AMB_FXSTATE=$st build/host/amb_host_fx tests/scenarios-fx/fx.amb "build/scenarios/fx/$st"
+done
+for st in 1 2 3 4; do                            # .. and with a USB sound card as the input
+    mkdir -p "build/scenarios/fx/card$st"
+    run "scenario-fx-card-$st" env AMB_FXCARD=$st build/host/amb_host_fx tests/scenarios-fx/card.amb "build/scenarios/fx/card$st"
 done
 for s in tests/scenarios/*.amb; do
     n=$(basename "$s" .amb)

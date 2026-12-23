@@ -101,13 +101,29 @@ pages are still there too, but with no voices they change nothing you can hear.
 | OCT− / OCT+ | A layer's octave: nothing to hear. With HOME held, undo and redo |
 | SEL | A tap: PERFORM, the keys' effects (see [The effects](#5-the-effects)); another tap: back |
 | FX | The Space page: Echo, Echo time (six steps, an eighth to a whole bar, in the piece's beats), Feedback (in seconds of tail: 0 is a single repeat; at 100 each repeat is about 13 dB under the last, and it never runs away), Reverb. Again, the Echo page: Blur, Tone (lower is darker), Width (0: the echo in mono), Size (the plate's length) |
-| GLO | The Setup page: Tune and Lights (nothing to hear), MIDI out, Save. Held half a second: save |
+| GLO | The Setup page: Input (Computer or Card, see [A sound card instead of a computer](#a-sound-card-instead-of-a-computer)), MIDI out, Lights, Save. Held half a second: save |
 | HOME | The HOME page; again, the Key page, whose Tempo is the beat the echo's time counts in (Root, Mode and Transpose change nothing here) |
 | PLAY | Play / rest. The sound comes through either way. Playing, the Filter and the echo's Wet drift slowly by themselves, as AISLING's do (a turn of yours holds until the next section); at rest they keep still |
 | REC | A tap: hold. The echo and the plate keep what they have and go on repeating it, while the sound still comes through dry. Held: the effects grid on the white keys |
 | White keys | Nothing (they play the Lead, and FX-1 has none). With REC held, the grid's effects; in PERFORM, effects |
 | Black keys | An effect each, while held: Shimmer, Freeze, Macalla and Fras work here (see [The effects](#5-the-effects)) |
 | ENV, ARP, LFO, SEQ, SAVE, EDIT | The voices' pages: nothing to hear. SAVE held half a second still saves |
+
+### A sound card instead of a computer
+
+*(A test build's feature, not yet tried on a real FM-1.)* A microphone or an instrument can go through the effects with
+no computer: it plugs into a USB sound card, and the card into the FM-1. On the Setup page (GLO), turn KNOB 1, **Input**,
+to **Card**; turn it back for the computer.
+
+- **Power.** The FM-1 puts no power on its USB socket, so the card needs its own: a USB-C splitter that takes a charger
+  on one leg and the card on the other, or a powered hub.
+- **The card.** An ordinary USB audio (class 1) input, 16-bit, 44.1 or 48 kHz, stereo or mono (a mono one plays on both
+  sides). It works out the rate from what arrives.
+- **The sound comes out of the FM-1**, its headphone socket or speaker, not the card's.
+- While Input is Card there is no USB to a computer: no MIDI over USB, and no firmware update. It is never saved: the
+  FM-1 always starts on Computer, so switching it off and on is enough to update it.
+- The screen says how it is going: NO SOUND CARD YET (check its power), NOT A SOUND CARD (nothing on it that this can
+  use), TOO SLOW A DEVICE, WAITING FOR SOUND, or PLAYING with the card's name.
 
 ## 4. The screen
 

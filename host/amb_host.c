@@ -173,10 +173,20 @@ static uint32_t cpu_pct;
 uint32_t plat_cpu_pct(void) { return cpu_pct; }
 uint32_t plat_xruns(void) { return 0; }
 #ifdef AISLING_FX                                /* (AISLING FX's screen, to see it drawn: AMB_FXSTATE 0..3) */
+static int fx_card;
+void plat_fx_card(int on) { fx_card = on; }
+int plat_fx_is_card(void) { return fx_card; }
 void plat_fx(struct plat_fx *s)
 {
     memset(s, 0, sizeof *s);
     s->state = getenv("AMB_FXSTATE") ? (uint32_t)atoi(getenv("AMB_FXSTATE")) : 3u;
+    s->name = "";
+    if (fx_card) {                                      /* (AMB_FXCARD 1..4: plat.h's card) */
+        s->card = getenv("AMB_FXCARD") ? (uint32_t)atoi(getenv("AMB_FXCARD")) : 4u;
+        s->name = "USB Audio Device";
+        if (s->card != 4u)
+            s->state = 0;
+    }
     if (s->state == 3u)
         s->pkts = now_ms, s->fill = 376;
 }

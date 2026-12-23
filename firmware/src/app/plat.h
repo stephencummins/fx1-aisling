@@ -31,8 +31,13 @@ uint32_t plat_ms(void);
 struct plat_fx {
     uint32_t state, pkts, dry, lost, odd, fill;  /* packets in; takes that found too little; packets with no room;
                                                   * packets of an odd length; frames waiting, at the last window's low */
+    uint32_t card;                               /* the port a host, for a sound card: 0 no (a computer's), 1 looking,
+                                                  * 2 something that is no sound card, 3 too slow a device, 4 found */
+    const char *name;                            /* its name, as it gives it ("" when it doesn't) */
 };
 void plat_fx(struct plat_fx *s);
+void plat_fx_card(int on);                       /* the sound from: 0 the computer, 1 a sound card; never saved */
+int plat_fx_is_card(void);
 #endif
 uint32_t plat_buttons(void);           /* held: bit B_* */
 uint32_t plat_keys(void);              /* held: bit k = key k (0 = F3) */

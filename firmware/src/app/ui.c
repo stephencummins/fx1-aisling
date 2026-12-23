@@ -111,6 +111,7 @@ enum { K_LEDS = 200, K_CPU, K_NONE, K_SLOT, K_CQ, K_CX,    /* (the Chords page: 
        K_JRP, K_JRIN, K_DAY
 #ifdef AISLING_FX
        , K_FXDRY                                              /* (AISLING FX-1: the computer's sound, undressed) */
+       , K_FXIN                                               /* (.. Setup: the sound from the computer, or a sound card) */
 #endif
        , K_SCR                                               /* (1.4.1) the screen, dark or light: saved, as Lights */
      };
@@ -133,7 +134,11 @@ static const uint16_t VIEW_KNOB[NVIEWS][4] = {
     {P_LDENS, P_LOCT, P_ORN, P_VIB},             /* (the Lead; AISLING: Ornament for Glide, on Lead style) */
     {P_SCH1, P_SEQ2OCT, P_SEQ2LEN, P_SEQ2},      /* (Sequence 2) */
     {P_ECHO, P_ETIME, P_FEEDBACK, P_REVERB},
+#ifdef AISLING_FX                                /* (no voice to tune: where the sound comes from) */
+    {K_FXIN, P_MIDI, K_LEDS, K_SAVE},
+#else
     {P_TUNE, P_MIDI, K_LEDS, K_SAVE},
+#endif
     {P_CHORD, P_SEQ, P_LEAD, P_SEQ2},
     {P_CCOL, P_DREL, P_DRREV, P_DRECHO},        /* the Drone's sound */
     {P_CUTOFF, P_DECAY, P_SQREV, P_SQECHO},      /* the Sequence's sound */
@@ -170,7 +175,11 @@ static const char *const KNOB_LABEL[NVIEWS][4] = {
     {"Phrases", "Octave", "Ornament", "Vibrato"},
     {"Chance", "Octave", "Length", "Level"},
     {"Echo", "Echo time", "Feedback", "Reverb"},
+#ifdef AISLING_FX
+    {"Input", "MIDI out", "Lights", "Save"},
+#else
     {"Tune", "MIDI out", "Lights", "Save"},
+#endif
     {"Drone", "Seq", "Lead", "Seq 2"},
     {"Colour", "Release", "Reverb", "Echo"},
     {"Cutoff", "Decay", "Reverb", "Echo"},
@@ -207,7 +216,11 @@ static const char *const KNOB_HELP[NVIEWS][4] = {   /* (BERLIN's, a row a view, 
     {"How often it plays a phrase", "Two octaves down to one up", "Cuts, rolls, slides: how often", "How deep the late vibrato"},
     {"How likely each note plays", "Its octave (Motion moves it a while)", "Steps: a step short, it drifts", "Its level"},
     {"How much goes into the echo", "The echo's time: 1/8 to a bar", "How long the repeats go on", "How much goes into the plate"},
+#ifdef AISLING_FX
+    {"A computer, or a USB sound card", "Notes and clock out over MIDI", "The keys' and buttons' lights", "A turn saves all eight pieces"},
+#else
     {"Fine tuning, in cents", "Notes and clock out over MIDI", "The keys' and buttons' lights", "A turn saves all eight pieces"},
+#endif
     {"The Drone's level", "The Sequence's level", "The Lead's level", "Sequence 2's level"},
     {"Darker, or brighter and wider", "How long it fades at a change", "How much goes into the plate", "How much goes into the echo"},
     {"The filter: dark to bright", "How long each note rings", "How much goes into the plate", "How much goes into the echo"},
@@ -590,6 +603,8 @@ static int knob_get(int k)
 #ifdef AISLING_FX
     if (k == K_FXDRY)
         return en_fx_dry;
+    if (k == K_FXIN)
+        return plat_fx_is_card();
 #endif
     return 0;
 }
@@ -608,6 +623,10 @@ static void knob_range(int k, int *lo, int *hi)
             *hi = 100;
             return;
         }
+        if (k == K_FXIN) {
+            *hi = 1;
+            return;
+        }
 #endif
         *hi = k == K_SCR ? 1 : k == K_DAY ? NDAY - 1 : k == K_JRP ? NPIECES - 1 : k == K_JRIN ? 1 : k == K_CHORUS ? 100 : k == K_PLAY ? 1 : k == K_MODE ? EN_NMODES - 1 : k == K_LEDS ? 2 : k == K_CPU ? 100 : k == K_SLOT ? EN_NPROG - 1 : k == K_CQ ? EN_NCQ - 1 : k == K_CX ? EN_NCX - 1
             : k == K_LANE ? EN_NDRUM - 1 : k == K_LCH ? 100 : 0;
@@ -617,6 +636,10 @@ static const char *knob_name(int k)
 {
     if (k < P_NPARAMS)
         return en_param_info(k)->name;
+#ifdef AISLING_FX
+    if (k == K_FXIN)
+        return "Input";
+#endif
     return k == K_LEDS ? "Lights" : k == K_CPU ? "CPU" : k == K_SLOT ? "Slot" : k == K_CQ ? "Chord" : k == K_CX ? "Type"
          : k == K_LANE ? "Lane" : k == K_LCH ? "Chance" : k == K_FILTER ? "Filter" : k == K_DUB ? "Wet"
          : k == K_ENERGY ? "Energy" : k == K_SPACE ? "Duck" : k == K_MODE ? "Mode" : k == K_PLAY ? "Play" : k == K_SAVE ? "Save" : k == K_CHORUS ? "Chorus" : k == K_DAY ? "Day" : k == K_SCR ? "Screen" : k == K_JRP ? "Piece" : k == K_JRIN ? "In set" : "";
@@ -685,6 +708,10 @@ static void knob_text(int k, char *b)
 #ifdef AISLING_FX
     } else if (k == K_FXDRY) {
         itoa_u((uint32_t)v, b);
+    } else if (k == K_FXIN) {
+        const char *n = v ? "Card" : "Computer";
+        while ((*b++ = *n++) != 0)
+            ;
 #endif
     } else if (k == K_SAVE) {                    /* changed since the last save: "Save" (turn it); else "Saved" */
         const char *n = v ? "Save" : "Saved";
@@ -767,6 +794,9 @@ static void knob_set(int k, int v)
     } else if (k == K_FXDRY) {
         en_fx_dry = v;
         return;                                  /* (not saved: full at every start) */
+    } else if (k == K_FXIN) {
+        plat_fx_card(v);
+        return;                                  /* (not saved: the computer at every start, so an update always works) */
 #endif
     } else if (k == K_MODE) {                    /* (the knob: the place in MODE_ORDER) */
         set_mode(MODE_ORDER[v]);
@@ -1641,6 +1671,10 @@ static void cc_in(int n, int v)
     }
     if (k == K_NONE || k == K_CPU || k == K_SAVE || k == K_LEDS || k == K_SCR || k == P_TUNE || k == P_MIDI)
         return;
+#ifdef AISLING_FX
+    if (k == K_FXIN)                             /* (a controller never takes the port away from the computer) */
+        return;
+#endif
     knob_range(k, &lo, &hi);
     knob_set(k, lo + (v * (hi - lo) + 63) / 127);
     if (j >= 0) {                                /* (the page's knob: lit, its help, as a turn by hand) */
@@ -3296,20 +3330,29 @@ static void draw_fx(uint32_t now)
     static const char *const ST[4] = {"NO COMPUTER", "NOTHING SENT YET", "OPEN, NO PACKETS", "PLAYING"};
     static const char *const HINT[4] = {"PLUG THE USB-C SOCKET INTO A COMPUTER", "PICK AISLING FX-1 AS ITS OUTPUT AND PLAY",
                                         "THE COMPUTER OPENED THE STREAM", "SEL: PERFORM, THE KEYS' EFFECTS"};
+    static const char *const CST[5] = {"", "NO SOUND CARD YET", "NOT A SOUND CARD", "TOO SLOW A DEVICE", "WAITING FOR SOUND"};
+    static const char *const CHINT[5] = {"", "IT NEEDS POWER FROM A CHARGING SPLITTER", "NO INPUT ON IT THAT THIS CAN USE",
+                                         "THIS IS NOT A SOUND CARD", "THE CARD IS FOUND, NO PACKETS YET"};
+    const char *st, *hint;
     static const char *const LBL[4] = {"PACKETS ", "  GAPS ", "  LOST ", "  WAITING "};
     struct plat_fx s;
     uint32_t v[4];
-    char t[64], *q = t;
+    char t[64], cn[24], *q = t;
     int ch, k;
     plat_fx(&s);
     if (s.state > 3u)
         s.state = 3u;
+    st = ST[s.state], hint = HINT[s.state];
+    if (s.card && s.state != 3u)
+        st = CST[s.card > 4u ? 4u : s.card], hint = CHINT[s.card > 4u ? 4u : s.card];
+    else if (s.card && s.name[0])                /* (playing: the card, by its own name) */
+        caps(cn, s.name, sizeof cn), hint = cn;
     cv_begin(240, MAIN_H, K_BG);
-    cv_text(8, 2, &FONT_XS, "USB IN", K_DIM);
+    cv_text(8, 2, &FONT_XS, s.card ? "CARD IN" : "USB IN", K_DIM);
     cv_text(232 - text_w(&FONT_XS, AISLING_BY), -2, &FONT_XS, AISLING_BY, K_DIM);
     cv_text(232 - text_w(&FONT_US, "FX-1"), 10, &FONT_US, "FX-1", K_ACC);
     triskele(232.0f - (float)text_w(&FONT_US, "FX-1") - 11.0f, 20.0f, 4.0f, 1.5f, 1.6f, 1.0f, K_EIRE);
-    text_c(120, 36, s.state == 3u ? &FONT_C : &FONT_B, ST[s.state], s.state == 3u ? K_EIRE : s.state == 2u ? K_EIRE_O : K_TEXT);
+    text_c(120, 36, s.state == 3u ? &FONT_C : &FONT_B, st, s.state == 3u ? K_EIRE : s.state == 2u ? K_EIRE_O : K_TEXT);
     for (ch = 0; ch < 2; ch++) {                 /* the level in, each side: a bar over 40 dB, red at full scale */
         const int32_t y = 66 + ch * 15;
         float l = en_fx_level[ch];
@@ -3336,7 +3379,7 @@ static void draw_fx(uint32_t now)
         itoa_u(s.odd, o + 12);
         text_c(120, 114, &FONT_XS, o, K_FROST);
     } else
-        text_c(120, 118, &FONT_XS, HINT[s.state], K_DIM);
+        text_c(120, 118, &FONT_XS, hint, K_DIM);
     draw_oct(now);
     draw_card(now);
     draw_flash(now);

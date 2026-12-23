@@ -133,5 +133,15 @@ void plat_fx(struct plat_fx *s)
     s->lost = spk.overruns;
     s->odd = spk.odd;
     s->fill = spk.fill_min;
+#if FELUCCA_HOST
+    s->card = uh.st;
+    s->name = uh.name;
+    if (uh.on)
+        s->state = !uh.run ? 0u : !spk.go ? 2u : 3u;
+#endif
 }
+#if FELUCCA_HOST
+void plat_fx_card(int on) { usb_host_switch((uint32_t)on); }
+int plat_fx_is_card(void) { return uh.want; }
+#endif
 #endif
