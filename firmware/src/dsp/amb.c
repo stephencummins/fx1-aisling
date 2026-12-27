@@ -736,6 +736,10 @@ static int irand(int n) { return n > 0 ? (int)((rnd() >> 8) % (uint32_t)n) : 0; 
 
 static void midi(uint32_t st, uint32_t d1, uint32_t d2)
 {
+#ifdef AISLING_FX                                /* no voices: no notes and no clock out, only the effects' CCs */
+    if ((st & 0xF0u) != 0xB0u)
+        return;
+#endif
     if (par[P_MIDI])
         en_midi_out(st, d1, d2);
 }
@@ -7289,6 +7293,15 @@ static float mf_lp = 14.2f, mf_hp = 4.3f;        /* the master filter: log2 of i
 static float mf_c[2][4], mf_s[8], mf_u[8];      /* (mf_u: the USB pair's own) */
 int32_t *en_usb_out;
 static int32_t *usb_at;
+#ifdef AISLING_FX
+const int16_t *en_fx_in;
+float en_fx_level[2];
+int en_fx_dry = 100;
+static float fxdry_s = 1.0f;                     /* (as it sounds: eased, so a turn does not step) */
+static const int16_t *fxin_at;
+#define FXIN_GAIN (0.8f / 32768.0f)              /* full scale in: 0.8 on the bus, as a loud piece */
+#define FXIN_SEND 0.5f                           /* of it into the echo and the plate, before their own amounts */
+#endif
 #define USB_GAIN 1.0f                            /* (0.5) the USB pair's level: as the analogue at MASTER 2048 */
 static float fx_vt, fx_wash, fx_cf, fx_rep, fx_sw, fx_swl, fx_swm = 1.0f, fx_ph, fx_phl, fx_phz[2][6], fx_phlast[2];
 static float tw_amp, tw_env, tw_f, tw_glide, tw_ph, tw_pan;
@@ -9172,6 +9185,32 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
     for (j = 0; j < n; j++)
         mixl[j] = mixr[j] = rsend[j] = esend[j] = 0.0f;
     lfo_step();
+#ifdef AISLING_FX
+    /* AISLING FX: no voices. The sound from the computer is the music: the dry, and its mean into the echo and
+     * the plate, which the piece's Echo and Reverb (and Dub and Space) turn up as they do the voices' */
+    {
+        float pl = 0.0f, pr = 0.0f;
+        const float dry_to = (float)en_fx_dry * 0.01f;
+        if (fxin_at) {
+            for (j = 0; j < n; j++) {
+                const float il = (float)fxin_at[2 * j] * FXIN_GAIN, ir = (float)fxin_at[2 * j + 1] * FXIN_GAIN;
+                const float al = il < 0.0f ? -il : il, ar = ir < 0.0f ? -ir : ir;
+                fxdry_s += (dry_to - fxdry_s) * 0.002f;
+                mixl[j] = il * fxdry_s;
+                mixr[j] = ir * fxdry_s;
+                rsend[j] = esend[j] = (il + ir) * (0.5f * FXIN_SEND);
+                if (al > pl)
+                    pl = al;
+                if (ar > pr)
+                    pr = ar;
+            }
+            fxin_at += 2u * n;
+        }
+        pl *= 1.0f / (32768.0f * FXIN_GAIN), pr *= 1.0f / (32768.0f * FXIN_GAIN);
+        en_fx_level[0] = pl > en_fx_level[0] * 0.96f ? pl : en_fx_level[0] * 0.96f;   /* (down 20 dB in a third of a second) */
+        en_fx_level[1] = pr > en_fx_level[1] * 0.96f ? pr : en_fx_level[1] * 0.96f;
+    }
+#else
     render_plucks(n);
     render_drone(n);
     render_lead(n);
@@ -9181,6 +9220,7 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
         render_crackle(n);
     else
         render_atmos(n);
+#endif
     layer_act();
     if (fxm & 0xFFFFu || tw_env > 1e-4f || fx_ph > 0.005f)   /* (the grid's sixteen) */
         render_fx(n);
@@ -9328,6 +9368,9 @@ void en_render(int32_t *out, uint32_t n, uint32_t gain_q12)
 {
     const float gain = (float)gain_q12 * (1.0f / 4096.0f) * 2.0f;
     usb_at = en_usb_out;
+#ifdef AISLING_FX
+    fxin_at = en_fx_in;
+#endif
     if (en_load > 75u)                           /* (the last block ran heavy: shed for half a second; the classics
                                                   * pass: from 75, was 80, and shedding more) */
         shed_left = (int32_t)(0.5f * EN_SR);

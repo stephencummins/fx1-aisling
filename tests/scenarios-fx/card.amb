@@ -1,0 +1,23 @@
+# (AISLING FX-1) Setup's Input knob: from the computer to a USB sound card, and back. The main area then says how the
+# card is doing (AMB_FXCARD 1..4: looking, not a sound card, too slow a device, found; run_tests.sh shoots each).
+wait 1500
+tap GLO
+wait 300
+expect view 6
+spin K1 1
+wait 200
+shot setup-card.png
+wait 3000
+tap HOME
+wait 1500
+shot main-card.png
+expect helpfit 0
+tap GLO
+wait 300
+spin K1 -1
+wait 200
+shot setup-computer.png
+wait 3000
+tap HOME
+wait 1500
+shot main-computer.png

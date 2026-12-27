@@ -1,0 +1,4 @@
+# (AISLING FX-1) no sound coming in: the gnomes never cover what the screen says is wrong (see quilt.amb)
+quilt 1
+wait 24000
+expect quilt 0

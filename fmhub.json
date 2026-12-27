@@ -1,10 +1,8 @@
 {
-  "what": "Irish ambient music that plays itself for ever: harps, flute and drone. Eight pieces to steer, or play along. New in 1.12: Japanese music, with a koto, a shamisen, a taiko and the Engawa pack, beside the Turkish (Bosphorus) and Punjabi (Mela) of 1.11. And SESH: several FM-1s play together as a session band, one leading, the others following.",
+  "what": "Guitar effects from an FM-1. A guitar, or any sound a computer plays, goes in over USB and comes out of its socket through AISLING's live effects: reverb, shimmer, echo, phaser, drive, crush and more, held by key or CC. Knobs set the filter, sends and dry.",
   "author": "CU_STE",
-  "kinds": ["synth"],
-  "play": "https://stephencummins.github.io/fm1-aisling/emu/",
-  "editor": "https://stephencummins.github.io/fm1-aisling/editor/",
-  "cheat": "https://stephencummins.github.io/fm1-aisling/cheat/",
-  "image": "docs/hub-card.png",
-  "color": "#1EA462"
+  "kinds": ["other"],
+  "image": "docs/card-fx1.png",
+  "color": "#E8B034",
+  "sounds": "own: the visualiser's demo recording is AISLING itself playing Skellig, rendered from its own code; the firmware uses no samples"
 }

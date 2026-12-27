@@ -74,7 +74,12 @@ static const uint8_t PAGE_ORDER[NROUND] = {V_SPACE, V_CHORD, V_BASS, V_SETUP, V_
 static const uint8_t PAGE_RUN[NROUND][4] = {
     {V_SPACE, V_ESND, NO_PAGE, NO_PAGE},   {V_CHORD, V_CSND, V_CFM, NO_PAGE},
     {V_BASS, V_BSND, V_LSTYLE, V_BFM},     {V_SETUP, V_ARC, V_SET, NO_PAGE},
-    {V_DUB, V_KEY, V_TUNE, NO_PAGE},      {V_NSND, V_NSND2, V_AMOVE, NO_PAGE},
+#ifdef AISLING_FX                                /* (FX-1: no piece, so no Bar and Just page) */
+    {V_DUB, V_KEY, NO_PAGE, NO_PAGE},
+#else
+    {V_DUB, V_KEY, V_TUNE, NO_PAGE},
+#endif
+    {V_NSND, V_NSND2, V_AMOVE, NO_PAGE},
     {V_TEXTURE, V_PSND, V_PFM, V_SMOVE},   {V_DRUMS, V_DSND, V_PAT, V_S2MOVE},
 };
 static int page_dots(int v, int *at)             /* how many pages v's button has (0: v is on none), and which is v */
@@ -109,8 +114,13 @@ enum { K_LEDS = 200, K_CPU, K_NONE, K_SLOT, K_CQ, K_CX,    /* (the Chords page: 
        K_PLAY,                                               /* (the Chords page: Endless or Loop, P_PMODE's bit 2) */
        K_SAVE,                                               /* (Setup: a turn saves; it shows whether it's saved) */
        K_CHORUS,
-       K_JRP, K_JRIN, K_DAY,
-       K_SCR };                                              /* (1.4.1) the screen, dark or light: saved, as Lights */
+       K_JRP, K_JRIN, K_DAY
+#ifdef AISLING_FX
+       , K_FXDRY                                              /* (AISLING FX-1: the computer's sound, undressed) */
+       , K_FXIN                                               /* (.. Setup: the sound from the computer, or a sound card) */
+#endif
+       , K_SCR                                               /* (1.4.1) the screen, dark or light: saved, as Lights */
+     };
 #define NDAY 4                                   /* (1.4) the day: off, or a whole day in 20 minutes, 1 hour, 3 hours */
 static const char *const DAY_NAME[NDAY] = {"Off", "20 min", "1 hour", "3 hours"};
 static void dy_set(int v);
@@ -120,13 +130,21 @@ static const char *const LANE_NAME[EN_NDRUM] = {"Steps", "Steps 2", "Octaves", "
 static int lane_seq(int d) { return d == 1 || d == 3; }   /* (a lane's sequence: its accents, its chance) */
 _Static_assert(P_NPARAMS <= K_LEDS, "the knobs' own codes must come after the parameters");
 static const uint16_t VIEW_KNOB[NVIEWS][4] = {
+#ifdef AISLING_FX                                /* (nothing to evolve: the filter, the two sends and the dry) */
+    {K_FILTER, P_ECHO, P_REVERB, K_FXDRY},
+#else
     {K_FILTER, P_EVOLVE, P_MOTION, P_DRIFT},
+#endif
     {P_PEDAL, P_CRES, P_PHASER, P_CATT},          /* (BERLIN) the Drone */
     {P_DENSITY, P_SEQOCT, P_SEQLEN, P_SEQGRID},  /* the Sequence */
     {P_LDENS, P_LOCT, P_ORN, P_VIB},             /* (the Lead; AISLING: Ornament for Glide, on Lead style) */
     {P_SCH1, P_SEQ2OCT, P_SEQ2LEN, P_SEQ2},      /* (Sequence 2) */
     {P_ECHO, P_ETIME, P_FEEDBACK, P_REVERB},
+#ifdef AISLING_FX                                /* (no voice to tune: where the sound comes from) */
+    {K_FXIN, P_MIDI, K_LEDS, K_SAVE},
+#else
     {P_TUNE, P_MIDI, K_LEDS, K_SAVE},
+#endif
     {P_CHORD, P_SEQ, P_LEAD, P_SEQ2},
     {P_CCOL, P_DREL, P_DRREV, P_DRECHO},        /* the Drone's sound */
     {P_CUTOFF, P_DECAY, P_SQREV, P_SQECHO},      /* the Sequence's sound */
@@ -154,13 +172,21 @@ static const uint16_t VIEW_KNOB[NVIEWS][4] = {
     {P_BAR, P_JUST, K_NONE, K_NONE},            /* (1.11) HOME a third time: the piece's bar, and Just */
 };
 static const char *const KNOB_LABEL[NVIEWS][4] = {
+#ifdef AISLING_FX
+    {"Filter", "Echo", "Reverb", "Dry"},
+#else
     {"Filter", "Evolve", "Motion", "Drift"},
+#endif
     {"Pedal", "Reso", "Phaser", "Attack"},
     {"Density", "Octave", "Length", "Grid"},
     {"Phrases", "Octave", "Ornament", "Vibrato"},
     {"Chance", "Octave", "Length", "Level"},
     {"Echo", "Echo time", "Feedback", "Reverb"},
+#ifdef AISLING_FX
+    {"Input", "MIDI out", "Lights", "Save"},
+#else
     {"Tune", "MIDI out", "Lights", "Save"},
+#endif
     {"Drone", "Seq", "Lead", "Seq 2"},
     {"Colour", "Release", "Reverb", "Echo"},
     {"Cutoff", "Decay", "Reverb", "Echo"},
@@ -188,13 +214,21 @@ static const char *const KNOB_LABEL[NVIEWS][4] = {
  * rule's 228 px, and every view has its row: the host's expect helpfit) */
 _Static_assert(NVIEWS == 29, "a view added: its KNOB_HELP row too");
 static const char *const KNOB_HELP[NVIEWS][4] = {   /* (BERLIN's, a row a view, V_DUB .. V_ARC) */
+#ifdef AISLING_FX
+    {"Down shuts, up opens; Off mid", "How much goes into the echo", "How much goes into the plate", "The sound itself; 0 is all wet"},
+#else
     {"Down shuts, up opens; Off mid", "How often a step changes", "How much, and the sections' pace", "Bars before the chord moves on"},
+#endif
     {"The root an octave under", "The filter's resonance", "The slow phaser's depth", "How slowly the chord swells in"},
     {"How many of the steps sound", "Two octaves down to two up", "Steps before it returns", "Eighths, or sixteenths"},
     {"How often it plays a phrase", "Two octaves down to one up", "Cuts, rolls, slides: how often", "How deep the late vibrato"},
     {"How likely each note plays", "Its octave (Motion moves it a while)", "Steps: a step short, it drifts", "Its level"},
     {"How much goes into the echo", "The echo's time: 1/8 to a bar", "How long the repeats go on", "How much goes into the plate"},
+#ifdef AISLING_FX
+    {"A computer, or a USB sound card", "Notes and clock out over MIDI", "The keys' and buttons' lights", "A turn saves all eight pieces"},
+#else
     {"Fine tuning, in cents", "Notes and clock out over MIDI", "The keys' and buttons' lights", "A turn saves all eight pieces"},
+#endif
     {"The Drone's level", "The Sequence's level", "The Lead's level", "Sequence 2's level"},
     {"Darker, or brighter and wider", "How long it fades at a change", "How much goes into the plate", "How much goes into the echo"},
     {"The filter: dark to bright", "How long each note rings", "How much goes into the plate", "How much goes into the echo"},
@@ -560,8 +594,13 @@ static int knob_get(int k)
         return proj.par[k] + (k == P_SEQ2OCT ? s2_shift() : 0);
     if (k == K_LEDS)
         return proj.leds;
+#ifdef AISLING_FX
+    if (k == K_SCR)
+        return screen_light();                   /* (as shown: an AISLING's Auto, kept on this FM-1, is dark) */
+#else
     if (k == K_SCR)                              /* (packs) the knob: Auto, Dark, Light; kept: 2, 0, 1 */
         return (proj.light + 1) % 3;
+#endif
     if (k == K_CPU)
         return (int)plat_cpu_pct();
     if (k == K_SLOT)
@@ -594,6 +633,12 @@ static int knob_get(int k)
         return ui.jr_cur;
     if (k == K_JRIN)
         return !(ui.jr_out >> ui.jr_cur & 1u);
+#ifdef AISLING_FX
+    if (k == K_FXDRY)
+        return en_fx_dry;
+    if (k == K_FXIN)
+        return plat_fx_is_card();
+#endif
     return 0;
 }
 static void knob_range(int k, int *lo, int *hi)
@@ -606,6 +651,20 @@ static void knob_range(int k, int *lo, int *hi)
         *hi = 50;
     } else {
         *lo = 0;
+#ifdef AISLING_FX
+        if (k == K_FXDRY) {
+            *hi = 100;
+            return;
+        }
+        if (k == K_FXIN) {
+            *hi = 1;
+            return;
+        }
+        if (k == K_SCR) {                        /* (FX-1: no piece to follow, so no Auto) */
+            *hi = 1;
+            return;
+        }
+#endif
         *hi = k == K_SCR ? 2 : k == K_DAY ? NDAY - 1 : k == K_JRP ? NPIECES - 1 : k == K_JRIN ? 1 : k == K_CHORUS ? 100 : k == K_PLAY ? 1 : k == K_MODE ? EN_NMODES - 1 : k == K_LEDS ? 2 : k == K_CPU ? 100 : k == K_SLOT ? EN_NPROG - 1 : k == K_CQ ? EN_NCQ - 1 : k == K_CX ? EN_NCX - 1
             : k == K_LANE ? EN_NDRUM - 1 : k == K_LCH ? 100 : 0;
     }
@@ -614,6 +673,10 @@ static const char *knob_name(int k)
 {
     if (k < P_NPARAMS)
         return en_param_info(k)->name;
+#ifdef AISLING_FX
+    if (k == K_FXIN)
+        return "Input";
+#endif
     return k == K_LEDS ? "Lights" : k == K_CPU ? "CPU" : k == K_SLOT ? "Slot" : k == K_CQ ? "Chord" : k == K_CX ? "Type"
          : k == K_LANE ? "Lane" : k == K_LCH ? "Chance" : k == K_FILTER ? "Filter" : k == K_DUB ? "Wet"
          : k == K_ENERGY ? "Energy" : k == K_SPACE ? "Duck" : k == K_MODE ? "Mode" : k == K_PLAY ? "Play" : k == K_SAVE ? "Save" : k == K_CHORUS ? "Chorus" : k == K_DAY ? "Day" : k == K_SCR ? "Screen" : k == K_JRP ? "Piece" : k == K_JRIN ? "In set" : "";
@@ -634,7 +697,11 @@ static void knob_text(int k, char *b)
         *b++ = '%';
         *b = 0;
     } else if (k == K_JRP || k == K_JRIN || k == K_DAY || k == K_SCR) {
+#ifdef AISLING_FX
+        const char *n = k == K_SCR ? (v ? "Light" : "Dark") : k == K_DAY ? DAY_NAME[v] : k == K_JRP ? piece_name(v) : v ? "In" : "Out";
+#else
         const char *n = k == K_SCR ? (v == 2 ? "Light" : v ? "Dark" : "Auto") : k == K_DAY ? DAY_NAME[v] : k == K_JRP ? piece_name(v) : v ? "In" : "Out";
+#endif
         while ((*b++ = *n++))
             ;
     } else if (k == K_SLOT) {
@@ -679,6 +746,14 @@ static void knob_text(int k, char *b)
             itoa_u((uint32_t)v, b);
         else
             b[0] = 'O', b[1] = 'f', b[2] = 'f', b[3] = 0;
+#ifdef AISLING_FX
+    } else if (k == K_FXDRY) {
+        itoa_u((uint32_t)v, b);
+    } else if (k == K_FXIN) {
+        const char *n = v ? "Card" : "Mac/PC";
+        while ((*b++ = *n++) != 0)
+            ;
+#endif
     } else if (k == K_SAVE) {                    /* changed since the last save: "Save" (turn it); else "Saved" */
         const char *n = v ? "Save" : "Saved";
         while ((*b++ = *n++))
@@ -719,7 +794,11 @@ static void knob_set(int k, int v)
     } else if (k == K_LEDS) {
         proj.leds = (uint8_t)v;
     } else if (k == K_SCR) {                     /* (kpal follows it at the next frame: pal_sync) */
+#ifdef AISLING_FX
+        proj.light = (uint8_t)(v != 0);
+#else
         proj.light = (uint8_t)(((v < 0 ? 0 : v > 2 ? 2 : v) + 2) % 3);   /* (packs: 2, as the piece is) */
+#endif
     } else if (k == K_SLOT) {
         ui.slot = (uint8_t)v;
         return;                                  /* (only where the page looks: nothing saved) */
@@ -756,6 +835,14 @@ static void knob_set(int k, int v)
         ui.chorus = (uint8_t)v;
         en_chorus(v);
         return;                                  /* (for playing: nothing saved) */
+#ifdef AISLING_FX
+    } else if (k == K_FXDRY) {
+        en_fx_dry = v;
+        return;                                  /* (not saved: full at every start) */
+    } else if (k == K_FXIN) {
+        plat_fx_card(v);
+        return;                                  /* (not saved: the computer at every start, so an update always works) */
+#endif
     } else if (k == K_MODE) {                    /* (the knob: the place in MODE_ORDER) */
         set_mode(MODE_ORDER[v]);
         return;
@@ -1348,11 +1435,18 @@ static void button(int b)
         set_view(ui.view == V_SETUP ? V_ARC : ui.view == V_ARC ? V_SET : V_SETUP);
         return;
     }
+#ifdef AISLING_FX
+    if (b == B_HOME && ui.view == V_DUB) {       /* (FX-1: HOME again, the second page; again: back) */
+        set_view(V_KEY);
+        return;
+    }
+#else
     if (b == B_HOME && (ui.view == V_DUB || ui.view == V_KEY)) {   /* HOME again: the Key page (the key and the
                                                   * tempo); again: (1.11) the Bar and Just; again: back */
         set_view(ui.view == V_DUB ? V_KEY : V_TUNE);
         return;
     }
+#endif
     for (v = 0; v < NPAGES; v++)                 /* a page's button: its page */
         if (VIEW_BTN[v] == b) {
             set_view(v);
@@ -1720,6 +1814,10 @@ static void cc_in(int n, int v)
     }
     if (k == K_NONE || k == K_CPU || k == K_SAVE || k == K_LEDS || k == K_SCR || k == P_TUNE || k == P_MIDI)
         return;
+#ifdef AISLING_FX
+    if (k == K_FXIN)                             /* (a controller never takes the port away from the computer) */
+        return;
+#endif
     knob_range(k, &lo, &hi);
     knob_set(k, lo + (v * (hi - lo) + 63) / 127);
     if (j >= 0) {                                /* (the page's knob: lit, its help, as a turn by hand) */
@@ -2705,6 +2803,10 @@ static void draw_header(void)
             x -= text_w(&FONT_XS, c);
             cv_text(x, 8, &FONT_XS, c, K_DIM);   /* (the leftmost on the right: its changing width moves nothing) */
         } else {                                 /* elsewhere: the tempo and the beat light */
+#ifdef AISLING_FX                                /* (FX-1: no piece plays, so no tempo and no beat: the stream's rate) */
+        x -= text_w(&FONT_XS, "44.1 KHZ");
+        cv_text(x, 8, &FONT_XS, "44.1 KHZ", K_DIM);
+#else
         x -= text_w(&FONT_S, t);
         cv_text(x, 6, &FONT_S, t, en_playing ? K_TEXT : K_DIM);
         x -= 16;
@@ -2716,7 +2818,13 @@ static void draw_header(void)
             for (j = 0; j < 5; j++)
                 cv_rect(x + 2 + j, 9 + j, 1, 11 - 2 * j, K_DIM);
         }
+#endif
         }
+#ifdef AISLING_FX                                /* (FX-1: its own name in the tag; no piece, no key) */
+        w = text_w(&FONT_B, "AISLING FX-1") + 12;
+        cv_round(4, 4, w, 20, 6, K_TEXT);
+        cv_text(10, 6, &FONT_B, "AISLING FX-1", K_BG);
+#else
         w = text_w(&FONT_B, piece_name(proj.piece)) + 12;   /* the piece, in a coral tag */
         cv_round(4, 4, w, 20, 6, K_TEXT);
         cv_text(10, 6, &FONT_B, piece_name(proj.piece), K_BG);
@@ -2724,6 +2832,7 @@ static void draw_header(void)
             w = cv_text(w + 10, 8, &FONT_XS, EN_NOTE_NAME[proj.par[P_ROOT]], K_TEXT);
             cv_text(w + 3, 8, &FONT_XS, mode_name(), K_DIM);
         }
+#endif
     }
     cv_blit(0, 0);
 }
@@ -4124,6 +4233,72 @@ static void draw_dial(int k)
 }
 
 #define AISLING_AT "www.stephen8n.com"           /* (and the user's site, under it on the launch screen) */
+#ifdef AISLING_FX
+/* (AISLING FX-1) the main area: there are no voices to show, so the sound from the computer: whether it is coming, its
+ * level left and right, and the stream's counts (packets in, takes that ran dry, packets lost, frames waiting), which
+ * are how a stream that will not start is told from one that is not being sent */
+static void draw_fx(uint32_t now)
+{
+    static const char *const ST[4] = {"NO COMPUTER", "NOTHING SENT YET", "OPEN, NO PACKETS", "PLAYING"};
+    static const char *const HINT[4] = {"PLUG THE USB-C SOCKET INTO A COMPUTER", "PICK AISLING FX-1 AS ITS OUTPUT AND PLAY",
+                                        "THE COMPUTER OPENED THE STREAM", "SEL: PERFORM, THE KEYS' EFFECTS"};
+    static const char *const CST[5] = {"", "NO SOUND CARD YET", "NOT A SOUND CARD", "TOO SLOW A DEVICE", "WAITING FOR SOUND"};
+    static const char *const CHINT[5] = {"", "IT NEEDS POWER FROM A CHARGING SPLITTER", "NO INPUT ON IT THAT THIS CAN USE",
+                                         "THIS IS NOT A SOUND CARD", "THE CARD IS FOUND, NO PACKETS YET"};
+    const char *st, *hint;
+    static const char *const LBL[4] = {"PACKETS ", "  GAPS ", "  LOST ", "  WAITING "};
+    struct plat_fx s;
+    uint32_t v[4];
+    char t[64], cn[24], *q = t;
+    int ch, k;
+    plat_fx(&s);
+    if (s.state > 3u)
+        s.state = 3u;
+    st = ST[s.state], hint = HINT[s.state];
+    if (s.card && s.state != 3u)
+        st = CST[s.card > 4u ? 4u : s.card], hint = CHINT[s.card > 4u ? 4u : s.card];
+    else if (s.card && s.name[0])                /* (playing: the card, by its own name) */
+        caps(cn, s.name, sizeof cn), hint = cn;
+    cv_begin(240, MAIN_H, K_BG);
+    cv_text(8, 2, &FONT_XS, s.card ? "CARD IN" : "USB IN", K_DIM);
+    cv_text(232 - text_w(&FONT_XS, AISLING_BY), -2, &FONT_XS, AISLING_BY, K_DIM);
+    cv_text(232 - text_w(&FONT_US, "FX-1"), 10, &FONT_US, "FX-1", K_ACC);
+    triskele(232.0f - (float)text_w(&FONT_US, "FX-1") - 11.0f, 20.0f, 4.0f, 1.5f, 1.6f, 1.0f, K_EIRE);
+    text_c(120, 36, s.state == 3u ? &FONT_C : &FONT_B, st, s.state == 3u ? K_EIRE : s.state == 2u ? K_EIRE_O : K_TEXT);
+    for (ch = 0; ch < 2; ch++) {                 /* the level in, each side: a bar over 40 dB, red at full scale */
+        const int32_t y = 66 + ch * 15;
+        float l = en_fx_level[ch];
+        int32_t w;
+        l = l < 0.01f ? 0.0f : 1.0f + 0.2171f * fm_logf(l);          /* (20 log10 l / 40, + 1) */
+        w = (int32_t)(l * 168.0f);
+        cv_text(26, y - 3, &FONT_XS, ch ? "R" : "L", K_DIM);
+        cv_round(40, y, 168, 9, 3, K_PANEL);
+        if (w > 4)
+            cv_round(40, y, w > 168 ? 168 : w, 9, 3, en_fx_level[ch] >= 0.99f ? K_FROST : K_EIRE);
+    }
+    v[0] = s.pkts, v[1] = s.dry, v[2] = s.lost, v[3] = s.fill;
+    for (k = 0; k < 4; k++) {
+        const char *a = LBL[k];
+        while (*a)
+            *q++ = *a++;
+        itoa_u(v[k], q);
+        while (*q)
+            q++;
+    }
+    text_c(120, 100, &FONT_XS, t, s.dry || s.lost ? K_EIRE_O : K_DIM);
+    if (s.odd) {
+        char o[32] = "ODD PACKETS ";
+        itoa_u(s.odd, o + 12);
+        text_c(120, 114, &FONT_XS, o, K_FROST);
+    } else
+        text_c(120, 118, &FONT_XS, hint, K_DIM);
+    draw_oct(now);
+    draw_card(now);
+    draw_flash(now);
+    cv_blit(0, MAIN_Y);
+}
+#endif
+
 static void draw_main(void)
 {
     uint32_t now = plat_ms(), h = hash(2166136261u, (uint32_t)en_frozen << 16 | proj.piece << 24 | (uint32_t)en_playing << 17), i;
@@ -4167,6 +4342,10 @@ static void draw_main(void)
             return;
         }
     }
+#ifdef AISLING_FX                                /* every other page: the sound coming in */
+    draw_fx(now);
+    return;
+#endif
     if (ui.view == V_PAT) {                      /* the Pattern page: the steps */
         h = hash(hash(0x50415454u, ui.lane | (uint32_t)proj.par[P_SMODE] << 4 | (uint32_t)en_drum_pos[0] << 8), en_playing);
         for (i = 0; i < EN_NDRUM; i++)
@@ -4443,11 +4622,14 @@ static void draw_knobs(void)
             x0 = cv_text(x0, -1, &FONT_XS, SLEEP_NAME[sl.set], sl.set ? K_ACC : K_DIM) + 7;
             x0 = cv_text(x0, -1, &FONT_XS, "JOURNEY", K_DIM) + 4;   /* (1.4) and the journey's stay (SELECT's) */
             x0 = cv_text(x0, -1, &FONT_XS, JR_NAME[jr.stay], jr.stay ? K_ACC : K_DIM) + 5;
-        } else if (ui.view == V_DUB && evb()) {  /* (1.2) HOME: Evolve's timing, when it's set (ALGORITHM's); dim while
+        }
+#ifndef AISLING_FX                               /* (FX-1: nothing evolves) */
+        else if (ui.view == V_DUB && evb()) {  /* (1.2) HOME: Evolve's timing, when it's set (ALGORITHM's); dim while
                                                   * Evolve is 40 or under, so nothing moves */
             x0 = cv_text(6, -1, &FONT_XS, "EVOLVE", K_DIM) + 4;
             x0 = cv_text(x0, -1, &FONT_XS, EVB_NAME[evb()], proj.par[P_EVOLVE] > 40 ? K_ACC : K_DIM) + 5;
         }
+#endif
         if (sel_on) {                            /* (HOME) SELECT turning: Energy, its value and a bar from the
                                                   * middle (as PERFORM's knob, -50..50), the rule's whole width */
             char v[8];
@@ -5370,6 +5552,12 @@ static uint32_t quilt_chord_now(void)
 static int quilt_tick(void)
 {
     const uint32_t now = plat_ms();
+#ifdef AISLING_FX                                /* (FX-1: only over sound coming in, so what is wrong stays in sight) */
+    struct plat_fx in;
+    plat_fx(&in);
+    if (in.state != 3u)
+        ui.act_t = now;                          /* (and 20 s from when it starts) */
+#endif
     const int up = quilt_ok && ui.view == V_DUB && !ui.perf && !ui.btn && !ui.keys && !grid_up() && !pflash_up() &&
                    !card_on(now) && !in_session(now) && now - later(ui.act_t, ui.turn_t) >= QUILT_IDLE;
     if (!up) {
@@ -5493,7 +5681,13 @@ static void splash_band(int f, int32_t oy)
                         mix(K_BG, mix(mix(K_BG, K_ACC, 10), K_TEXT, 10), a));
     }
     if (f >= 6)
-        text_c(120, 120 - oy, &FONT_L, "AISLING", mix(K_BG, K_TEXT, f >= 13 ? 16 : 2 * (f - 5)));
+        text_c(120, 120 - oy, &FONT_L,
+#ifdef AISLING_FX
+               "AISLING FX-1",
+#else
+               "AISLING",
+#endif
+               mix(K_BG, K_TEXT, f >= 13 ? 16 : 2 * (f - 5)));
     if (f >= 12)
         text_c(120, 156 - oy, &FONT_S, "by " AISLING_BY, mix(K_BG, K_EIRE_O, f >= 19 ? 16 : 2 * (f - 11)));
     if (f >= 16)

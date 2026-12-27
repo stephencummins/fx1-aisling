@@ -15,7 +15,7 @@ screen looked right, and a computer's sound played through its effects (see [Wha
 [the 1.1 release](https://github.com/stephencummins/fx1-aisling/releases/tag/v1.1), and it installs from Chrome or
 Edge on [its install page](https://aisling.stephen8n.com/fx1/install/) (FX-1 has so far gone on from the command line).
 
-AISLING FX-1 is by CÚ_STE ([www.stephen8n.com](https://www.stephen8n.com)), from AISLING's own source, in a repository
+AISLING FX-1 is by CU_STE ([www.stephen8n.com](https://www.stephen8n.com)), from AISLING's own source, in a repository
 of its own: [github.com/stephencummins/fx1-aisling](https://github.com/stephencummins/fx1-aisling). GPL-3.0. It is
 not affiliated with M-VAVE.
 
@@ -101,13 +101,29 @@ pages are still there too, but with no voices they change nothing you can hear.
 | OCT− / OCT+ | A layer's octave: nothing to hear. With HOME held, undo and redo |
 | SEL | A tap: PERFORM, the keys' effects (see [The effects](#5-the-effects)); another tap: back |
 | FX | The Space page: Echo, Echo time (six steps, an eighth to a whole bar, in the piece's beats), Feedback (in seconds of tail: 0 is a single repeat; at 100 each repeat is about 13 dB under the last, and it never runs away), Reverb. Again, the Echo page: Blur, Tone (lower is darker), Width (0: the echo in mono), Size (the plate's length) |
-| GLO | The Setup page: Tune and Lights (nothing to hear), MIDI out, Save. Held half a second: save |
+| GLO | The Setup page: Input (Mac/PC or Card, see [A sound card instead of a computer](#a-sound-card-instead-of-a-computer)), MIDI out, Lights, Save. Held half a second: save |
 | HOME | The HOME page; again, the Key page, whose Tempo is the beat the echo's time counts in (Root, Mode and Transpose change nothing here) |
 | PLAY | Play / rest. The sound comes through either way. Playing, the Filter and the echo's Wet drift slowly by themselves, as AISLING's do (a turn of yours holds until the next section); at rest they keep still |
 | REC | A tap: hold. The echo and the plate keep what they have and go on repeating it, while the sound still comes through dry. Held: the effects grid on the white keys |
 | White keys | Nothing (they play the Lead, and FX-1 has none). With REC held, the grid's effects; in PERFORM, effects |
 | Black keys | An effect each, while held: Shimmer, Freeze, Macalla and Fras work here (see [The effects](#5-the-effects)) |
 | ENV, ARP, LFO, SEQ, SAVE, EDIT | The voices' pages: nothing to hear. SAVE held half a second still saves |
+
+### A sound card instead of a computer
+
+*(A test build's feature, not yet tried on a real FM-1.)* A microphone or an instrument can go through the effects with
+no computer: it plugs into a USB sound card, and the card into the FM-1. On the Setup page (GLO), turn KNOB 1, **Input**,
+to **Card**; back to **Mac/PC** for any computer.
+
+- **Power.** The FM-1 puts no power on its USB socket, so the card needs its own: a USB-C splitter that takes a charger
+  on one leg and the card on the other, or a powered hub.
+- **The card.** An ordinary USB audio (class 1) input, 16-bit, 44.1 or 48 kHz, stereo or mono (a mono one plays on both
+  sides). It works out the rate from what arrives.
+- **The sound comes out of the FM-1**, its headphone socket or speaker, not the card's.
+- While Input is Card there is no USB to a computer: no MIDI over USB, and no firmware update. It is never saved: the
+  FM-1 always starts on Mac/PC, so switching it off and on is enough to update it.
+- The screen says how it is going: NO SOUND CARD YET (check its power), NOT A SOUND CARD (nothing on it that this can
+  use), TOO SLOW A DEVICE, WAITING FOR SOUND, or PLAYING with the card's name.
 
 ## 4. The screen
 
@@ -128,6 +144,18 @@ stream's rate, 44.1 KHZ.
 These tell a stream that won't start from one that isn't being sent: stuck at NOTHING SENT YET, the computer's sound
 is going somewhere else; stuck at OPEN, NO PACKETS, the computer opened the stream and sends nothing. For two seconds
 after a button, the page's name covers the state.
+
+**The look (the next update).** The screen is AISLING's of today: green, white and orange with dark blue, large type in
+Fraunces, and the four knobs drawn as torcs (twisted rings, lit as far as their value). While a knob turns, its value
+shows large on a dial with a line of help, until a second and a half after you stop. HOME goes between the four FX-1
+knobs and the Key page.
+
+![A knob turning: its value large on a dial, and a line saying what it does](img/fx1-dial.png "A knob turning: the dial")
+
+Left alone for twenty seconds while sound is coming in, the screen becomes a quilt of gnomes. Touch anything and the
+page is back (and the touch still acts). It never covers a message: with no sound arriving, the page stays up.
+
+![The quilt of gnomes that comes up after twenty seconds left alone](img/fx1-quilt.png "Left alone with sound playing: the gnomes")
 
 ![The screen with a computer connected that hasn't opened the stream: NOTHING SENT YET, and under it PICK AISLING FX-1 AS ITS OUTPUT AND PLAY](img/fx1-idle.png "NOTHING SENT YET: the computer is there, its sound is going elsewhere")
 
@@ -211,8 +239,13 @@ AISLING's pass on 1.1. It has also gone on a newer FM-1 (the second flash chip, 
 command line (20 Nov 2026), and works there. AISLING 1.5 then went back over it: its saved pieces were as they were, byte for byte, and its
 sound pack was still installed.
 
+**The next update** (a test build, 27 Dec 2026) has gone on one FM-1 (the second flash chip) over an earlier test build, from
+the command line: it runs with the new look, a Mac's sound played through it with no dropout, and its settings carried
+over to the newer save format. An older FX-1 can't read that format.
+
 **Not yet:**
 
+- The next update's sound card input on an FM-1 (tried in the simulator only).
 - How late the sound comes out of the socket (the latency).
 - A long session on the FM-1, and more than one kind of computer.
 - The keys' effects on music, by ear, on the FM-1.

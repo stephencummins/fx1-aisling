@@ -100,7 +100,11 @@ static void defaults_of(int b, project_t *x)     /* bank b's recipes, its first 
         x->par[i] = global_par(i) ? en_param_info(i)->def : x->slot[0].par[i];
     x->pool = x->slot[0].pool;
     x->leds = 1;
+#ifdef AISLING_FX
+    x->light = 0;                                /* (FX-1: no pieces to follow: dark, till Screen says light) */
+#else
     x->light = 2;                                /* (1.6) the screen as the piece is (the eight: dark, 1.8) */
+#endif
 }
 void project_defaults(void) { defaults_of(bank, &proj); }
 

@@ -1,0 +1,9 @@
+# (AISLING FX-1) the gnomes come up after 20 s left alone, but only over sound coming in: in any other state
+# (AMB_FXSTATE 0..2) the message stays in sight. run_tests.sh plays it with sound; quilt-off.amb without.
+quilt 1
+wait 24000
+expect quilt 1
+shot quilt.png
+tap HOME
+wait 300
+expect quilt 0
