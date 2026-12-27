@@ -3439,6 +3439,136 @@ static void draw_fx(uint32_t now)
 }
 #endif
 
+#ifdef AISLING_FX
+/* (AISLING FX-1) a pedal's face, in place of HOME's screen and its strip: four big dials, left to right as the four
+ * knobs are, each with its marks lit up to its level; under them the level in and the wah's treadle, moving; then the
+ * pedal's name, its picture and its lamp */
+#define PED_FACE (en_pedal && ui.view == V_DUB && !ui.perf)
+#define PED_BODY mix(K_BG, K_EIRE, 4)
+#define PED_CAP mix(K_BG, K_EIRE, 1)
+static void ped_disc(int32_t cx, int32_t cy, int32_t r, uint16_t c)   /* a filled disc of any size, a root a row */
+{
+    int32_t y;
+    for (y = -r; y <= r; y++) {
+        const float w = fm_sqrtf(((float)r + 0.4f) * ((float)r + 0.4f) - (float)(y * y));
+        const int32_t n = (int32_t)w;
+        const uint32_t a = (uint32_t)((w - (float)n) * 16.0f);
+        cv_rect(cx - n, cy + y, 2 * n + 1, 1, c);
+        px_blend(cx - n - 1, cy + y, c, a);
+        px_blend(cx + n + 1, cy + y, c, a);
+    }
+}
+static void ped_ray(int32_t cx, int32_t cy, float v, float r0, float r1, float th, uint16_t c)
+{                                                /* a stroke outwards at v (0..1) of a knob's sweep */
+    const float a = (0.375f + 0.75f * v) * FM_TWO_PI, cs = fm_cosf(a), sn = fm_sinf(a);
+    float d;
+    for (d = r0; d <= r1; d += 0.8f)
+        disc((float)cx + cs * d, (float)cy + sn * d, th, c);
+}
+static void ped_dial(int32_t cx, int32_t cy, float v, int centred, int hot)
+{
+    const uint16_t on = hot ? K_EIRE_O : K_EIRE, off = mix(PED_BODY, K_TEXT, 3);
+    int j;
+    for (j = 0; j <= 10; j++) {                  /* eleven marks: lit from the start (or the middle) to the level */
+        const float m = (float)j * 0.1f;
+        const int lit = centred ? (v < 0.499f ? m >= v - 0.01f && m <= 0.5f : v > 0.501f ? m <= v + 0.01f && m >= 0.5f : j == 5)
+                                : v > 0.0f && m <= v + 0.01f;
+        ped_ray(cx, cy, m, 22.0f, j % 5 ? 24.0f : 26.0f, lit ? 1.7f : 1.0f, lit ? on : off);
+    }
+    ped_disc(cx, cy, 18, hot ? on : mix(PED_BODY, K_TEXT, 6));
+    ped_disc(cx, cy, 16, PED_CAP);
+    ped_ray(cx, cy, v, 5.0f, 14.0f, 1.5f, hot ? on : K_TEXT);
+}
+static void ped_meter(int32_t x, const char *name, float v, uint16_t c)
+{
+    const int32_t x0 = x + 28, w = (int32_t)(fm_clampf(v, 0.0f, 1.0f) * 70.0f);
+    cv_text(x, 119, &FONT_XS, name, K_TEXT);
+    cv_round(x0, 123, 70, 8, 3, PED_CAP);
+    if (w > 4)
+        cv_round(x0, 123, w, 8, 3, c);
+}
+static void draw_ped(uint32_t now)
+{
+    const float l = fm_maxf(en_fx_level[0], en_fx_level[1]);
+    const float in = l < 0.01f ? 0.0f : 1.0f + 0.2171f * fm_logf(l);   /* (over 40 dB, as the other screen's bars) */
+    const int busy = oct_ring_on(now) || flash_on(now) || card_on(now);
+    uint32_t h = hash(0x50454455u, (uint32_t)en_pedal | (uint32_t)K_BG << 8);
+    int i;
+    h = hash(h, (uint32_t)K_EIRE | (uint32_t)K_TEXT << 16);
+    h = hash(h, (uint32_t)(int32_t)(fm_clampf(in, 0.0f, 1.0f) * 70.0f) | (uint32_t)(int32_t)(fm_clampf(en_ped_wah, 0.0f, 1.0f) * 70.0f) << 8
+                    | (uint32_t)(l >= 0.99f) << 16 | (uint32_t)(now < ui.touch_until ? ui.touched + 1 : 0) << 17);
+    for (i = 0; i < 4; i++)
+        h = hash(h, (uint32_t)en_ped[i]);
+    if (h == ui.sig[1] && !busy)
+        return;
+    ui.sig[1] = busy ? 0 : h;                    /* (once more after a message has gone) */
+    cv_begin(240, MAIN_H, K_BG);
+    cv_round(3, 1, 234, 200, 6, PED_BODY);
+    for (i = 0; i < 4; i++) {
+        const int32_t cx = 34 + i * 57 + (i > 1);
+        const int hot = now < ui.touch_until && ui.touched == i, c = i == 2, v = en_ped[i];
+        char t[16];
+        caps(t, PED_LABEL[i], sizeof t);
+        text_c(cx, 5, &FONT_B, t, K_TEXT);
+        ped_dial(cx, 49, c ? (float)(v + 50) * 0.01f : (float)v * 0.01f, c, hot);
+        if (c && !v)
+            t[0] = 'O', t[1] = 'F', t[2] = 'F', t[3] = 0;
+        else
+            itoa_u((uint32_t)(v < 0 ? -v : v), t);
+        text_c(cx, 76, &FONT_C, t, hot ? K_EIRE_O : K_TEXT);
+        if (c && v)                              /* (which way the wah goes, in a word: no minus sign to miss) */
+            text_c(cx, 97, &FONT_XS, v < 0 ? "ROCK" : "PLUCK", K_TEXT);
+    }
+    ped_meter(14, "IN", in, l >= 0.99f ? K_FROST : K_EIRE);
+    ped_meter(128, "WAH", en_ped[2] ? en_ped_wah : 0.0f, K_EIRE_O);
+    draw_oct(now);
+    draw_card(now);
+    draw_flash(now);
+    cv_blit(0, MAIN_Y);
+}
+static void draw_ped_foot(void)                  /* .. and its foot, where the knob strip is */
+{
+    static const char *const ST[3] = {"NO COMPUTER OR SOUND CARD", "NO SOUND SENT YET", "WAITING FOR SOUND"};
+    const uint32_t now = plat_ms();
+    const int hot = now < ui.touch_until && ui.touched >= 0 && ui.touched < 4;
+    const uint16_t sea = mix(PED_BODY, K_PAD, 10), toad = K_EIRE;
+    struct plat_fx s;
+    char t[48];
+    uint32_t h;
+    int32_t x;
+    int live;
+    plat_fx(&s);
+    live = s.state >= 3u;
+    h = hash(hash(0x464F4F54u, (uint32_t)en_pedal | s.state << 4 | s.card << 8 | (uint32_t)(hot ? ui.touched + 1 : 0) << 16),
+             (uint32_t)K_BG | (uint32_t)K_EIRE << 16);
+    if (h == ui.sig[2])
+        return;
+    ui.sig[2] = h;
+    cv_begin(240, KNB_H, K_BG);
+    cv_round(3, -20, 234, 85, 6, PED_BODY);
+    caps(t, PED_NAME[en_pedal], sizeof t);
+    cv_text(14, 6, &FONT_UM, t, K_TEXT);
+    /* the toad, up to its chin in the water */
+    ped_disc(180, 32, 13, toad);
+    ped_disc(171, 18, 5, toad), ped_disc(189, 18, 5, toad);
+    ped_disc(171, 17, 3, K_TEXT), ped_disc(189, 17, 3, K_TEXT);
+    ped_disc(171, 18, 1, K_BG), ped_disc(189, 18, 1, K_BG);
+    cv_rect(173, 29, 15, 1, K_BG), cv_rect(171, 28, 2, 1, K_BG), cv_rect(188, 28, 2, 1, K_BG);
+    cv_rect(158, 37, 46, 10, PED_BODY);
+    for (x = 14; x < 226; x++) {                 /* the wave it sits in */
+        const float y = 37.0f + 2.5f * fm_sinf((float)x * 0.21f);
+        disc((float)x, y, 1.0f, sea);
+    }
+    ped_disc(216, 20, 7, mix(PED_BODY, K_TEXT, 6));   /* the lamp: lit while sound arrives */
+    ped_disc(216, 20, 5, live ? K_EIRE_O : PED_CAP);
+    if (hot)
+        caps(t, PED_HELP[ui.touched], sizeof t);
+    text_c(120, 46, &FONT_XS, hot ? t : live ? "PRESETS: CHANGE PEDAL" : s.card && s.state < 3u ? ST[2] : ST[s.state > 2u ? 2u : s.state],
+           hot || live ? K_TEXT : K_EIRE_O);
+    cv_blit(0, KNB_Y);
+}
+#endif
+
 static void draw_main(void)
 {
     uint32_t now = plat_ms(), h = hash(2166136261u, (uint32_t)en_frozen << 16 | proj.piece << 24 | (uint32_t)en_playing << 17), i;
@@ -3469,7 +3599,12 @@ static void draw_main(void)
         return;
     }
 #ifdef AISLING_FX                                /* every other page: the sound coming in */
-    draw_fx(now);
+    if (PED_FACE)                                /* (a pedal in use: its own face) */
+        draw_ped(now);
+    else {
+        ui.sig[1] = 0;                           /* (drawn each time; the face, whole when it comes back) */
+        draw_fx(now);
+    }
     return;
 #endif
     if (ui.view == V_PAT) {                      /* the Pattern page: the steps */
@@ -3659,6 +3794,10 @@ static void draw_knobs(void)
 {
     uint32_t h = hash(2166136261u, ui.view | (uint32_t)ui.touched << 8), i;
 #ifdef AISLING_FX
+    if (PED_FACE && !grid_up() && plat_ms() >= ui.sel_until) {
+        draw_ped_foot();
+        return;
+    }
     h = hash(h, (uint32_t)en_pedal);
 #endif
     if (view_voice(ui.view) >= 0)

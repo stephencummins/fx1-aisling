@@ -3916,6 +3916,7 @@ int en_state_ok(void)                           /* (host tests) the plate's and 
  * The wah: a resonant band swept 350 Hz .. 2.2 kHz. Turned right, each pluck opens it (the level followed, against
  * its own slow peak, so soft and loud playing sweep alike); turned left, it rocks slowly by itself */
 int en_pedal, en_ped[4] = {75, 80, 0, 100};      /* Sink, Decay, Wah (-50 .. 50), Dry */
+float en_ped_wah;
 #define UND_N 2048
 #define UND_LO 8
 #define UND_SEEK 160                             /* (a whole wave down to ~70 Hz) */
@@ -3988,6 +3989,7 @@ static void ped_step(uint32_t n)                 /* once a chunk: the wah's plac
         to = wah_env / wah_pk * (0.4f + 0.6f * w);
     wah_pos += (to - wah_pos) * fm_minf(t / 0.02f, 1.0f);
     svf_coefs(wah_c, 350.0f * fm_exp2f(2.65f * wah_pos), 0.4f);
+    en_ped_wah = wah_pos * wah_amt;
     und_p1 = fm_flush(und_p1), und_lp1 = fm_flush(und_lp1), und_lp2 = fm_flush(und_lp2), und_hp = fm_flush(und_hp);
     wah_env = fm_flush(wah_env);
 }

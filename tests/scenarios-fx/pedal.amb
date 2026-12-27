@@ -1,0 +1,31 @@
+# (AISLING FX-1) a pedal's face: PRESETS past the last piece brings up Undertoad. Its four dials at their first
+# levels, at both ends, and with a knob turning; then back to a piece, and to the pedal again.
+wait 1500
+spin PRESET 8
+wait 2500
+shot pedal.png
+expect helpfit 0
+spin K1 -200
+spin K2 200
+spin K3 -100
+spin K4 -200
+wait 100
+shot turning.png
+wait 5000
+shot rock.png
+spin K1 200
+spin K3 200
+wait 300
+spin K3 200
+wait 1000
+shot pluck.png
+tap SEL
+wait 300
+expect view 17
+shot perform.png
+tap SEL
+wait 1500
+shot back.png
+spin PRESET -1
+wait 2500
+shot piece.png
