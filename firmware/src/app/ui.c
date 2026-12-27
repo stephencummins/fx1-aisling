@@ -111,6 +111,7 @@ enum { K_LEDS = 200, K_CPU, K_NONE, K_SLOT, K_CQ, K_CX,    /* (the Chords page: 
        K_JRP, K_JRIN, K_DAY
 #ifdef AISLING_FX
        , K_FXDRY                                              /* (AISLING FX-1: the computer's sound, undressed) */
+       , K_PED0, K_PED1, K_PED2, K_PED3                      /* (.. a pedal's four knobs, on HOME) */
        , K_FXIN                                               /* (.. Setup: the sound from the computer, or a sound card) */
 #endif
        , K_SCR                                               /* (1.4.1) the screen, dark or light: saved, as Lights */
@@ -243,6 +244,21 @@ static const char *const KNOB_HELP[NVIEWS][4] = {   /* (BERLIN's, a row a view, 
     {"Cuts, rolls, slides: how often", "How long it slides, note to note", "How deep the late vibrato", "How much the Lead keeps its ideas"},
     {"Which piece: the journey's list", "The journey plays it, or passes", "Dark, on black; or light, on white", "Dawn to night: light and weather"},
 };
+#ifdef AISLING_FX
+/* a pedal's knobs in place of HOME's while it is in use */
+#define NPED 2
+static const char *const PED_NAME[NPED] = {"FX-1", "Undertoad"};
+static const char *const PED_LABEL[4] = {"Sink", "Decay", "Wah", "Dry"};
+static const char *const PED_HELP[4] = {"The tail, from as played to an octave down", "How long the tail rings",
+                                        "Left rocks slowly, right by the pluck", "The sound itself; 0 is all wet"};
+static int view_knob(int v, int i) { return v == V_DUB && en_pedal ? K_PED0 + i : VIEW_KNOB[v][i]; }
+static const char *knob_label(int v, int i) { return v == V_DUB && en_pedal ? PED_LABEL[i] : KNOB_LABEL[v][i]; }
+static const char *knob_help(int v, int i) { return v == V_DUB && en_pedal ? PED_HELP[i] : KNOB_HELP[v][i]; }
+#else
+#define view_knob(v, i) VIEW_KNOB[v][i]
+#define knob_label(v, i) KNOB_LABEL[v][i]
+#define knob_help(v, i) KNOB_HELP[v][i]
+#endif
 
 /* (BERLIN) the screen's colours: Cosmic, on black (spec 15): lavender text, a cyan accent; the layers in their own
  * colours, the Drone violet, the Sequence pink, the Lead gold, Sequence 2 cyan, the Atmosphere dim lavender; each with a
@@ -603,6 +619,8 @@ static int knob_get(int k)
 #ifdef AISLING_FX
     if (k == K_FXDRY)
         return en_fx_dry;
+    if (k >= K_PED0 && k <= K_PED3)
+        return en_ped[k - K_PED0];
     if (k == K_FXIN)
         return plat_fx_is_card();
 #endif
@@ -623,6 +641,11 @@ static void knob_range(int k, int *lo, int *hi)
             *hi = 100;
             return;
         }
+        if (k >= K_PED0 && k <= K_PED3) {
+            *lo = k == K_PED2 ? -50 : 0;
+            *hi = k == K_PED2 ? 50 : 100;
+            return;
+        }
         if (k == K_FXIN) {
             *hi = 1;
             return;
@@ -639,6 +662,8 @@ static const char *knob_name(int k)
 #ifdef AISLING_FX
     if (k == K_FXIN)
         return "Input";
+    if (k >= K_PED0 && k <= K_PED3)
+        return PED_LABEL[k - K_PED0];
 #endif
     return k == K_LEDS ? "Lights" : k == K_CPU ? "CPU" : k == K_SLOT ? "Slot" : k == K_CQ ? "Chord" : k == K_CX ? "Type"
          : k == K_LANE ? "Lane" : k == K_LCH ? "Chance" : k == K_FILTER ? "Filter" : k == K_DUB ? "Wet"
@@ -706,7 +731,13 @@ static void knob_text(int k, char *b)
         else
             b[0] = 'O', b[1] = 'f', b[2] = 'f', b[3] = 0;
 #ifdef AISLING_FX
-    } else if (k == K_FXDRY) {
+    } else if (k == K_FXDRY || (k >= K_PED0 && k <= K_PED3)) {
+        if (k == K_PED2 && v == 0) {
+            *b++ = 'O', *b++ = 'f', *b++ = 'f', *b = 0;
+            return;
+        }
+        if (v < 0)
+            *b++ = '-', v = -v;
         itoa_u((uint32_t)v, b);
     } else if (k == K_FXIN) {
         const char *n = v ? "Card" : "Mac/PC";
@@ -791,6 +822,9 @@ static void knob_set(int k, int v)
         en_chorus(v);
         return;                                  /* (for playing: nothing saved) */
 #ifdef AISLING_FX
+    } else if (k >= K_PED0 && k <= K_PED3) {
+        en_ped[k - K_PED0] = v;
+        return;                                  /* (not saved yet) */
     } else if (k == K_FXDRY) {
         en_fx_dry = v;
         return;                                  /* (not saved: full at every start) */
@@ -895,7 +929,7 @@ static int knob_dot(int v)                       /* the knob's value where its f
     const int k = bright_of(v, &layer, &per);
     if (k < 0)
         return -999;
-    p = VIEW_KNOB[v][k];
+    p = view_knob(v, k);
     lo = en_param_info(p)->lo, hi = en_param_info(p)->hi;
     {
         const float x = (float)proj.par[p] + en_fo[layer] * per;
@@ -1484,7 +1518,7 @@ static void oct_step(int b)
     knob_set(k, knob_get(k) + (b == B_OCTUP ? 1 : -1));
     en_param_text(k, knob_get(k), t);
     say(OCT_NAME[l], t + (t[0] == '+'));         /* (as the knob shows it: "1", not "+1") */
-    if (VIEW_KNOB[ui.view][1] == k) {            /* (the page's Octave knob, lit a moment) */
+    if (view_knob(ui.view, 1) == k) {            /* (the page's Octave knob, lit a moment) */
         ui.touched = 1;
         ui.touch_until = plat_ms() + 1200u;
     }
@@ -1665,7 +1699,7 @@ static void cc_in(int n, int v)
         if (grid_up())
             return;                              /* (the grid on the screen: the knobs rest, as by hand) */
         j = n - CC_PAGE;
-        k = VIEW_KNOB[ui.view][j];
+        k = view_knob(ui.view, j);
     } else if (n >= CC_FIXED && n < CC_FIXED + 7) {
         k = CC_FIXED_K[n - CC_FIXED];
     }
@@ -1845,7 +1879,7 @@ static void nudge(int layer, int how)
         }
         set_view(SND[layer]);
         for (j = 0; j < 4; j++)
-            if (VIEW_KNOB[ui.view][j] == best && how == NUDGE_HAND) {
+            if (view_knob(ui.view, j) == best && how == NUDGE_HAND) {
                 ui.touched = (int8_t)j;
                 ui.touch_until = plat_ms() + 1500u;
             }
@@ -2256,7 +2290,19 @@ static void input(void)
         ui.turn_t = plat_ms();
     }
     if ((e = plat_enc(EN_PRESET)) != 0) {
+#ifdef AISLING_FX                                /* (FX-1: the eight pieces' rooms, then the pedals, in one round) */
+        const int all = NPIECES + NPED - 1;
+        int at = (en_pedal ? NPIECES + en_pedal - 1 : proj.piece) + (int)e;
+        at = (at % all + all) % all;
+        en_pedal = at >= NPIECES ? at - NPIECES + 1 : 0;
+        if (en_pedal) {
+            say_as("PEDAL", PED_NAME[en_pedal], 0);
+            card_show("PEDAL", PED_NAME[en_pedal], K_EIRE, 1);
+        } else
+            set_piece(at);
+#else
         set_piece(proj.piece + (int)e);
+#endif
         ui.turn_t = plat_ms();
     }
     if ((btn >> B_GLO & 1u) && !ui.reset_done && plat_ms() - ui.down_t[B_GLO] > RESET_HOLD) {
@@ -2277,7 +2323,7 @@ static void input(void)
         if ((e = plat_enc(EN_K1 + (int)i)) != 0) {
             if (grid_up())
                 continue;                        /* (the grid on the screen: the knobs rest) */
-            turn(EN_K1 + (int)i, VIEW_KNOB[ui.view][i], e);
+            turn(EN_K1 + (int)i, view_knob(ui.view, i), e);
             ui.touched = (int8_t)i;
             ui.touch_until = plat_ms() + 1200u;
             ui.act_t = ui.turn_t = plat_ms();
@@ -2543,6 +2589,9 @@ static void draw_header(void)
                       (uint32_t)proj.par[P_TEMPO] | (uint32_t)(ui.view == V_SETUP ? batt_pct() : 0) << 22 | (uint32_t)batt_bars() << 29 | (uint32_t)plat_usb_power() << 31 |
                       (plat_usb_power() ? (plat_ms() / 600u) % 3u << 7 : 0u) | (ui.view == V_SETUP ? plat_cpu_pct() << 8 | plat_cpu_peak() << 15 |
                                                                            (plat_xruns() & 0x1FFu) << 22 : 0u));
+#ifdef AISLING_FX
+    h = hash(h, (uint32_t)en_pedal);
+#endif
     if (msg)
         h = hash(hash(h, (uint32_t)ui.msg[0][0] << 8 | ui.msg[0][1]), ui.msg_until);
     if (en_playing)
@@ -2635,9 +2684,12 @@ static void draw_header(void)
 #endif
         }
 #ifdef AISLING_FX                                /* (FX-1: its own name in the tag; no piece, no key) */
-        w = text_w(&FONT_B, "AISLING FX-1") + 12;
-        cv_round(4, 4, w, 20, 6, K_TEXT);
-        cv_text(10, 6, &FONT_B, "AISLING FX-1", K_BG);
+        {
+            const char *nm = en_pedal ? PED_NAME[en_pedal] : "AISLING FX-1";
+            w = text_w(&FONT_B, nm) + 12;
+            cv_round(4, 4, w, 20, 6, en_pedal ? K_EIRE : K_TEXT);
+            cv_text(10, 6, &FONT_B, nm, K_BG);
+        }
 #else
         w = text_w(&FONT_B, piece_name(proj.piece)) + 12;   /* the piece, in a coral tag */
         cv_round(4, 4, w, 20, 6, K_TEXT);
@@ -3480,7 +3532,7 @@ static void draw_main(void)
     h = hash(h, ui.view | (uint32_t)oct_ring_on(now) << 8);
     if (parent_of(ui.view) >= 0) {               /* a sound or FM page: redrawn as its values move */
         for (i = 0; i < 4; i++)
-            h = hash(h, (uint32_t)(proj.par[VIEW_KNOB[ui.view][i]] + 64));
+            h = hash(h, (uint32_t)(proj.par[view_knob(ui.view, i)] + 64));
         h = hash(h, (uint32_t)proj.par[view_voice(ui.view)] | (uint32_t)proj.par[P_DECAY] << 8 | (uint32_t)proj.par[P_SEQGRID] << 16);
     }
     h = hash(h, (uint32_t)card_on(now) | (uint32_t)flash_on(now) << 1);
@@ -3606,6 +3658,9 @@ static void draw_main(void)
 static void draw_knobs(void)
 {
     uint32_t h = hash(2166136261u, ui.view | (uint32_t)ui.touched << 8), i;
+#ifdef AISLING_FX
+    h = hash(h, (uint32_t)en_pedal);
+#endif
     if (view_voice(ui.view) >= 0)
         h = hash(h, (uint32_t)proj.par[view_voice(ui.view)]);
     if (ui.view == V_CHORDS)
@@ -3620,7 +3675,7 @@ static void draw_knobs(void)
         h = hash(h, 0x455642u ^ (uint32_t)evb() << 1 ^ (uint32_t)(proj.par[P_EVOLVE] > 40));
     int now_touch = plat_ms() < ui.touch_until, sel_on = ui.view == V_DUB && plat_ms() < ui.sel_until;
     for (i = 0; i < 4; i++)
-        h = hash(h, (uint32_t)knob_get(VIEW_KNOB[ui.view][i]));
+        h = hash(h, (uint32_t)knob_get(view_knob(ui.view, i)));
     if (sel_on)
         h = hash(h, 0x53454Cu ^ (uint32_t)(knob_get(K_ENERGY) + 64) << 24);
     h = hash(h, (uint32_t)now_touch | (uint32_t)(knob_dot(ui.view) + 1000) << 1);   /* (the filter's dot moving) */
@@ -3679,7 +3734,7 @@ static void draw_knobs(void)
         } else if (now_touch && ui.touched >= 0 && ui.touched < 4) {   /* a knob turning: what it does, the rule's
                                                                           * whole width */
             char hp[48];
-            caps(hp, KNOB_HELP[ui.view][ui.touched], sizeof hp);
+            caps(hp, knob_help(ui.view, ui.touched), sizeof hp);
             cv_rect(0, 0, 240, 12, K_BG);
             xt = cv_text(6, -1, &FONT_XS, hp, K_TEXT) + 5;
             if (xt < 234)
@@ -3697,7 +3752,7 @@ static void draw_knobs(void)
     for (i = 0; i < 4; i++) {
         const int moff = ui.view == V_MIX && (ui.mutes & LAYER_MUTE[i]) == LAYER_MUTE[i];   /* (the mix: a muted
                                                                                        * layer grey, its level kept) */
-        int k = VIEW_KNOB[ui.view][i], lo, hi, v, hot = now_touch && ui.touched == (int)i;
+        int k = view_knob(ui.view, i), lo, hi, v, hot = now_touch && ui.touched == (int)i;
         int32_t x = (int32_t)i * 60, cx = x + 30;
         char t[16];
         const uint16_t MIXC[4] = {K_PAD, K_BELL, K_BASS, K_PULSE};   /* (the Mix page: the layers' colours) */
@@ -3711,7 +3766,7 @@ static void draw_knobs(void)
             cv_round(x + 3, 11, 54, 57, 6, K_PANEL);
         knob_range(k, &lo, &hi);
         v = knob_get(k);
-        caps(t, KNOB_LABEL[ui.view][i], sizeof t);
+        caps(t, knob_label(ui.view, i), sizeof t);
         text_c(cx, 12, &FONT_XS, t, hot ? K_TEXT : K_DIM);
         if (k == K_SAVE) {                       /* (Save: a dot, lit while there's something to save) */
             cv_disc(cx, 37, 5, v ? K_ACC : K_LINE);
@@ -3841,7 +3896,7 @@ static void mac_take(void)
         if ((v = en_macro_now(i)) != EN_MAC_BUSY && v != ui.mac[i]) {
             ui.mac[i] = (int8_t)v;
             for (j = 0; j < 4; j++)
-                if (VIEW_KNOB[sp.view][j] == K_FILTER + i)
+                if (view_knob(sp.view, j) == K_FILTER + i)
                     sp.val[j] = (int16_t)v;
         }
 }
@@ -3883,9 +3938,9 @@ static void sp_value(int k)
 }
 static void sp_knob(int view, int i)           /* "Stabs 30": the name the page gives it, then its value */
 {
-    sp_cat(KNOB_LABEL[view][i]);
+    sp_cat(knob_label(view, i));
     sp_cat(" ");
-    sp_value(VIEW_KNOB[view][i]);
+    sp_value(view_knob(view, i));
 }
 
 static void sp_chord_q(int root, const char *q)   /* "E minor 7" */
@@ -3941,7 +3996,7 @@ static void sp_page(int all)
         sp_cat(EVB_SAID[evb()]);
     }
     for (i = 0; i < 4; i++) {
-        if (VIEW_KNOB[ui.view][i] == K_NONE)
+        if (view_knob(ui.view, i) == K_NONE)
             continue;
         sp_cat(i ? ", " : ": ");
         sp_knob(ui.view, i);
@@ -4012,7 +4067,7 @@ static void sp_garden(void)
         if (k >= 0 && fm_fabsf(en_fo[layer]) >= 0.25f) {
             const int oct = (int)(fm_fabsf(en_fo[layer]) + 0.5f);
             sp_cat(". ");
-            sp_cat(KNOB_LABEL[ui.view][k]);
+            sp_cat(knob_label(ui.view, k));
             sp_cat(en_fo[layer] < 0.0f ? " moving darker, about " : " moving brighter, about ");
             if (oct) {
                 sp_cat(en_fo[layer] < 0.0f ? "-" : "+");
@@ -4070,7 +4125,7 @@ static void sp_snap(void)
 {
     int i;
     for (i = 0; i < 4; i++)
-        sp.val[i] = (int16_t)knob_get(VIEW_KNOB[ui.view][i]);
+        sp.val[i] = (int16_t)knob_get(view_knob(ui.view, i));
     sp.view = ui.view;
     sp.ext = en_ext;
     sp.chord = sp_chord_sig();
@@ -4121,7 +4176,7 @@ static void speak(void)
         return;
     }
     for (i = 0; i < 4; i++) {                         /* a knob turning */
-        int v = knob_get(VIEW_KNOB[ui.view][i]);
+        int v = knob_get(view_knob(ui.view, i));
         if (v != sp.val[i]) {
             sp.val[i] = (int16_t)v;
             if (changed < 0)
@@ -4164,7 +4219,7 @@ static void speak_dump(void)
         sp_page(0);
         sp_print("SCREEN", sp_buf);
         for (i = 0; i < 4; i++) {
-            int k = VIEW_KNOB[v][i];
+            int k = view_knob(v, i);
             knob_range(k, &lo, &hi);
             for (x = lo; x <= hi; x++) {
                 if (k < P_NPARAMS)

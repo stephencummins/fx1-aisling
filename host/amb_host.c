@@ -500,10 +500,17 @@ static void run_ms(uint32_t ms)
             {
                 static int16_t fxb[512];
                 static double ph;
+                static FILE *raw;                /* AMB_FXRAW=FILE: this sound instead (16-bit stereo, 44.1 kHz) */
+                if (!raw && getenv("AMB_FXRAW"))
+                    raw = fopen(getenv("AMB_FXRAW"), "rb");
                 int q, on = !getenv("AMB_FXSTATE") || atoi(getenv("AMB_FXSTATE")) == 3;
                 for (q = 0; q < 256; q++, ph += 330.0 / 44100.0) {
                     fxb[2 * q] = (int16_t)(on ? sin(6.283185307 * ph) * 20000.0 : 0.0);
                     fxb[2 * q + 1] = (int16_t)(fxb[2 * q] / 3);
+                }
+                if (raw) {
+                    size_t got = fread(fxb, 4, 256, raw);
+                    memset(fxb + 2 * got, 0, (256 - got) * 4);
                 }
                 en_fx_in = fxb;
             }

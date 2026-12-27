@@ -201,6 +201,8 @@ extern int32_t *en_usb_out;
 extern const int16_t *en_fx_in;
 extern int en_fx_dry;                            /* how much of it goes straight to the output, 0 .. 100 (100 at start);
                                                   * the echo and the plate are fed whatever this says, so 0 is all wet */
+extern int en_pedal;                             /* the pedal in use: 0 none (the piece's echo and plate), 1 Undertoad */
+extern int en_ped[4];                            /* its knobs: Sink 0 .. 100, Decay 0 .. 100, Wah -50 .. 50, Dry 0 .. 100 */
 extern float en_fx_level[2];                     /* its peak, L and R, 0 .. 1 of full scale, falling slowly: the meters */
 #endif
 

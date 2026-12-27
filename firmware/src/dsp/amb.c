@@ -3890,10 +3890,118 @@ static void shm_stop(void)                      /* out: the line empty, from the
 }
 #ifdef EN_HOST
 static int fin(float x) { return x == x && fm_fabsf(x) < 1e30f; }
+#ifdef AISLING_FX
+static float ped_fin(void);
+#endif
 int en_state_ok(void)                           /* (host tests) the plate's and the shifter's state finite */
 {
     return fin(pl_ol) && fin(pl_or) && fin(pl_acc) && fin(pl_damp_l) && fin(pl_damp_r) && fin(shm_out) &&
-           fin(shm_lp1) && fin(shm_lp2) && fin(shm_hp1) && fin(shm_hp2) && fin(fx_shm);
+           fin(shm_lp1) && fin(shm_lp2) && fin(shm_hp1) && fin(shm_hp2) && fin(fx_shm)
+#ifdef AISLING_FX
+           && fin(ped_fin())
+#endif
+        ;
+}
+#endif
+
+#ifdef AISLING_FX
+/* ------------------------------------------------ FX-1's pedals: Undertoad --- */
+/* (AISLING FX-1) A pedal is a whole effect with its own four knobs, picked with PRESETS in place of a piece. The
+ * first, Undertoad: a wah, then a long plate whose tail sounds an octave under what is played; the dry stays clean.
+ * (Its idea, a reverb whose tail is another pitch, is a well-known kind of ambient pedal; the code is all here.)
+ * The octave: two taps on a delay, each falling half a sample behind every sample (half the pitch), crossfaded, a
+ * new one every ~93 ms. Where a new tap starts is searched for, so its wave lines up with the one it takes over from:
+ * without that the splices pull a low note as much as half a semitone off. It sits BEFORE the plate, not in its loop, so nothing feeds back: it cannot run
+ * away, and the tail stays one octave down however long it rings. Mono, 11.025 kHz.
+ * The wah: a resonant band swept 350 Hz .. 2.2 kHz. Turned right, each pluck opens it (the level followed, against
+ * its own slow peak, so soft and loud playing sweep alike); turned left, it rocks slowly by itself */
+int en_pedal, en_ped[4] = {75, 80, 0, 100};      /* Sink, Decay, Wah (-50 .. 50), Dry */
+#define UND_N 2048
+#define UND_LO 8
+#define UND_SEEK 160                             /* (a whole wave down to ~70 Hz) */
+#define UND_HOP 1024
+static float und_buf[UND_N] EN_POOL;
+static uint32_t und_w, und_odd, und_at;
+static float und_d[2] = {8.0f, 520.0f}, und_p1, und_in, und_out, und_lp1, und_lp2, und_hp, und_mix, ped_in[256];
+static float wah_c[4], wah_s[2][2], wah_env, wah_pk, wah_ph, wah_pos, wah_amt, ped_x;
+static inline float und_tap(float d)
+{
+    const uint32_t i = (uint32_t)d;
+    const float f = d - (float)i, a = und_buf[(und_w - i) & (UND_N - 1u)], b = und_buf[(und_w - i - 1u) & (UND_N - 1u)];
+    return a + (b - a) * f;
+}
+static float und_seek(float od)                  /* the delay, near the front, whose past best matches the other tap's */
+{
+    const uint32_t o = (uint32_t)od;
+    float best = -1.0f;
+    int d, j, at = UND_LO;
+    for (d = UND_LO; d < UND_LO + UND_SEEK; d++) {
+        float c = 0.0f, e = 1e-9f;
+        for (j = 0; j < 256; j += 4) {
+            const float a = und_buf[(und_w - o - (uint32_t)j) & (UND_N - 1u)], b = und_buf[(und_w - (uint32_t)(d + j)) & (UND_N - 1u)];
+            c += a * b, e += b * b;
+        }
+        c = c > 0.0f ? c * c / e : 0.0f;
+        if (c > best)
+            best = c, at = d;
+    }
+    return (float)at + (od - (float)o);
+}
+static inline float undertoad(float x)           /* a sample at the plate's rate: what goes into the plate */
+{
+    float t, wa, y, plain = x;
+    uint32_t k;
+    und_p1 += 0.51f * (x - und_p1);
+    if ((und_odd ^= 1u) != 0u)
+        und_in = und_p1;
+    else {
+        und_buf[und_w & (UND_N - 1u)] = 0.5f * (und_in + und_p1);
+        t = (float)(und_at & (UND_HOP - 1u)) * (1.0f / UND_HOP);
+        wa = t * t * (3.0f - 2.0f * t);          /* (the tap coming in) */
+        k = und_at / UND_HOP & 1u;
+        y = wa * und_tap(und_d[k]) + (1.0f - wa) * und_tap(und_d[k ^ 1u]);
+        und_w++;
+        und_d[0] += 0.5f, und_d[1] += 0.5f;      /* (half a sample further back a sample: half the pitch) */
+        if ((++und_at & (UND_HOP - 1u)) == 0)
+            und_d[und_at / UND_HOP & 1u] = und_seek(und_d[(und_at / UND_HOP & 1u) ^ 1u]);
+        und_lp1 += 0.6f * (y - und_lp1);         /* (two poles at ~1.6 kHz) */
+        und_lp2 += 0.6f * (und_lp1 - und_lp2);
+        und_hp += 0.0226f * (und_lp2 - und_hp);  /* (the lows under ~40 Hz out: C4's octave is 131 Hz) */
+        und_out = und_lp2 - und_hp;
+    }
+    return plain * (1.0f - und_mix) + 1.4f * und_out * und_mix;
+}
+static void ped_step(uint32_t n)                 /* once a chunk: the wah's place, the knobs eased */
+{
+    const float w = (float)en_ped[2] * 0.02f, t = (float)n * (1.0f / EN_SR);
+    float to;
+    und_mix += ((float)en_ped[0] * 0.01f - und_mix) * fm_minf(t / 0.05f, 1.0f);
+    wah_amt += (fm_minf(fm_fabsf(w) * 2.0f, 1.0f) - wah_amt) * fm_minf(t / 0.05f, 1.0f);
+    wah_pk = fm_maxf(wah_pk * (1.0f - fm_minf(t / 4.0f, 1.0f)), fm_maxf(wah_env, 0.004f));   /* (rests: not on hiss) */
+    wah_ph += t / 4.5f;                          /* (left: heel to toe and back in 4.5 s) */
+    if (wah_ph >= 1.0f)
+        wah_ph -= 1.0f;
+    if (w < 0.0f) {
+        const float q = wah_ph < 0.5f ? 2.0f * wah_ph : 2.0f - 2.0f * wah_ph;
+        to = q * q * (3.0f - 2.0f * q) * (0.4f - 0.6f * w);
+    } else
+        to = wah_env / wah_pk * (0.4f + 0.6f * w);
+    wah_pos += (to - wah_pos) * fm_minf(t / 0.02f, 1.0f);
+    svf_coefs(wah_c, 350.0f * fm_exp2f(2.65f * wah_pos), 0.4f);
+    und_p1 = fm_flush(und_p1), und_lp1 = fm_flush(und_lp1), und_lp2 = fm_flush(und_lp2), und_hp = fm_flush(und_hp);
+    wah_env = fm_flush(wah_env);
+}
+#ifdef EN_HOST
+static float ped_fin(void) { return und_out + und_hp + wah_env + wah_s[0][0] + wah_s[0][1] + wah_s[1][0] + wah_s[1][1]; }
+#endif
+static void ped_reset(void)
+{
+    memset(und_buf, 0, sizeof und_buf);
+    memset(wah_s, 0, sizeof wah_s);
+    und_w = und_odd = und_at = 0;
+    und_d[0] = 8.0f, und_d[1] = 520.0f;
+    und_p1 = und_in = und_out = und_lp1 = und_lp2 = und_hp = 0.0f;
+    wah_env = wah_pk = wah_ph = wah_pos = wah_amt = ped_x = 0.0f;
 }
 #endif
 
@@ -4454,6 +4562,9 @@ void en_init(void)
     for (i = 0; i < TAPE_N; i++)
         tape[i] = 0;
     shm_stop();                                  /* (Shimmer out, its line from the top) */
+#ifdef AISLING_FX
+    ped_reset();
+#endif
     memset(pl_buf, 0, sizeof pl_buf);            /* (BERLIN) the plate and the diffusers quiet too: a reset rings with
                                                   * nothing that came before (the short lines clear themselves) */
     memset(eap, 0, sizeof eap);
@@ -6923,13 +7034,25 @@ static void layer_act(void)
         en_layer_act[i] = fm_maxf(fm_clampf(a[i], 0.0f, 1.0f), en_layer_act[i] * 0.97f);
 }
 
+#ifdef AISLING_FX
+static float echo_send_now(void) { return echo_send; }
+#endif
 static void render_chunk(int32_t *out, uint32_t n, float gain)
 {
     uint32_t j;
     float epk;
+#ifdef AISLING_FX
+    const int ped = en_pedal != 0;               /* (a pedal: the piece's own echo, plate send and cloud stand aside) */
+    const float rg = ped ? 0.0f : rev_send * rev_in_gain, echo_send = ped ? 0.0f : echo_send_now();
+#else
     const float rg = rev_send * rev_in_gain;
+#endif
     /* (the cloud listens as if Reverb were at 63 at least, so Cloud works with little reverb too) */
     const float cl_in = rev_send > 0.0001f ? fm_maxf(rev_send, 0.4f) / rev_send : 0.0f;
+#ifdef AISLING_FX
+    /* (a longer plate gathers more: less into it, so Decay changes the length and not the loudness much) */
+    const float ped_g = 1.1f * fm_sqrtf(fm_maxf(1.0f - pl_decay * pl_decay, 0.0f)) * rev_in_gain;
+#endif
     const float push = fm_maxf(perf_echo, ar_push);   /* (and the arc's swell) */
     float eg = (echo_send + (1.0f - echo_send) * push) * ein_gain, ca = cloud_amt;
     const int shm_on = fx_shm > 0.0f;            /* (Shimmer: held, or its feedback easing out) */
@@ -6956,11 +7079,21 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
      * the plate, which the piece's Echo and Reverb (and Dub and Space) turn up as they do the voices' */
     {
         float pl = 0.0f, pr = 0.0f;
-        const float dry_to = (float)en_fx_dry * 0.01f;
+        const float dry_to = (float)(ped ? en_ped[3] : en_fx_dry) * 0.01f;
         if (fxin_at) {
             for (j = 0; j < n; j++) {
-                const float il = (float)fxin_at[2 * j] * FXIN_GAIN, ir = (float)fxin_at[2 * j + 1] * FXIN_GAIN;
+                float il = (float)fxin_at[2 * j] * FXIN_GAIN, ir = (float)fxin_at[2 * j + 1] * FXIN_GAIN;
                 const float al = il < 0.0f ? -il : il, ar = ir < 0.0f ? -ir : ir;
+                if (ped) {                       /* the wah, before the dry and the plate alike */
+                    const float m = al > ar ? al : ar;
+                    float bp, y;
+                    wah_env += (m - wah_env) * (m > wah_env ? 0.004f : 0.00009f);   /* (~6 ms up, ~250 ms down) */
+                    y = 0.35f * svf_lp(wah_c, wah_s[0], il, &bp);
+                    il += wah_amt * (y + 0.48f * bp - il);
+                    y = 0.35f * svf_lp(wah_c, wah_s[1], ir, &bp);
+                    ir += wah_amt * (y + 0.48f * bp - ir);
+                    ped_in[j] = 0.5f * (il + ir);
+                }
                 fxdry_s += (dry_to - fxdry_s) * 0.002f;
                 mixl[j] = il * fxdry_s;
                 mixr[j] = ir * fxdry_s;
@@ -6971,7 +7104,8 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
                     pr = ar;
             }
             fxin_at += 2u * n;
-        }
+        } else if (ped)
+            memset(ped_in, 0, sizeof ped_in);
         pl *= 1.0f / (32768.0f * FXIN_GAIN), pr *= 1.0f / (32768.0f * FXIN_GAIN);
         en_fx_level[0] = pl > en_fx_level[0] * 0.96f ? pl : en_fx_level[0] * 0.96f;   /* (down 20 dB in a third of a second) */
         en_fx_level[1] = pr > en_fx_level[1] * 0.96f ? pr : en_fx_level[1] * 0.96f;
@@ -7003,6 +7137,11 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
                                                   * the plate, 0.25 before: the repeats stay distinct) */
         if (dry_pl > 0.0f)                       /* Reverb, Wash, Shimmer: the dry into the plate */
             rin += (mixl[j] + mixr[j]) * dry_pl;
+#ifdef AISLING_FX
+        if (ped)                                 /* (the cloud's line listens, so Freeze has something to hold) */
+            cloud(ped_in[j] * 0.5f, &cl, &cr);
+        else
+#endif
         cloud(rin * ca * 2.5f * cl_in + pl_back * cloud_amt * 0.22f, &cl, &cr);   /* the grains, into the plate: they bloom;
                                                  * the plate's tail back into the line: the wash grows on itself */
         {   /* the plate, every other sample (its input the pair's mean, its output a line between) */
@@ -7014,11 +7153,19 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
                     shm_em += rin * rin;
                     shm_nm++;
                 }
+#ifdef AISLING_FX
+                if (ped)
+                    ped_x = ped_in[j];
+#endif
                 wl = pl_ol, wr = pl_or;
             } else {
                 float nl, nr, x = 0.5f * (pl_acc + pin);
                 if (shm_on)                      /* (Shimmer: the plate's last out, an octave up, back in) */
                     x += shimmer(0.5f * (pl_ol + pl_or), shm_g);
+#ifdef AISLING_FX
+                if (ped)
+                    x += undertoad(0.5f * (ped_x + ped_in[j])) * ped_g;
+#endif
                 reverb(x, &nl, &nr);
                 wl = 0.5f * (pl_ol + nl), wr = 0.5f * (pl_or + nr);
                 pl_ol = nl, pl_or = nr;
@@ -7106,7 +7253,13 @@ static void control(uint32_t n)                 /* once a chunk: the slow things
     fx_ctl(n);
     heads_step();
     fo_step(n);
+#ifdef AISLING_FX
+    if (en_pedal)
+        ped_step(n);
+    pl_decay += ((en_frozen ? 0.9995f : en_pedal ? 0.6f + 0.0037f * (float)en_ped[1] : pl_decay_t) - pl_decay) * 0.002f;
+#else
     pl_decay += ((en_frozen ? 0.9995f : pl_decay_t) - pl_decay) * 0.002f;
+#endif
     pl_dd2 = fm_clampf(pl_decay + 0.15f, 0.25f, 0.5f);
     rev_in_gain += ((en_frozen ? 0.0f : 1.0f) - rev_in_gain) * 0.01f;
     ein_gain += ((en_frozen ? 0.0f : 1.0f) - ein_gain) * 0.05f;
@@ -7124,6 +7277,10 @@ static void control(uint32_t n)                 /* once a chunk: the slow things
     en_echo_g = en_frozen ? 1.0f : fm_minf(echo_fb + 0.12f * perf_echo, fb_cap) * 0.82f;
     en_echo_in = echo_send + (1.0f - echo_send) * perf_echo;
     cl_dens = cloud_amt > 0.0f ? fm_clampf(0.25f + 0.5f * cloud_amt, 0.05f, 1.0f) : 0.0f;
+#ifdef AISLING_FX
+    if (en_pedal)
+        cl_dens = 0.0f;
+#endif
     if (fx_cf > 0.01f)                          /* (Freeze: the grains thick, even at Cloud 0) */
         cl_dens = fm_maxf(cl_dens, fx_cf);
     for (i = 0; i < EN_NLOOP; i++)
