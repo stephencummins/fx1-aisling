@@ -2939,6 +2939,9 @@ static void draw_battery(int32_t bx)
 /* the header: the piece in a tag, its root and mode; on the right, the tempo with a slow beat light
  * (a play triangle while resting) and a dot while there is something unsaved. Messages take its place
  * for a moment. */
+#ifdef AISLING_FX
+static int ped_bigband(int b);
+#endif
 static void draw_header(void)
 {
     char t[24];
@@ -2950,6 +2953,10 @@ static void draw_header(void)
                                                                            (plat_xruns() & 0x1FFu) << 22 : 0u));
 #ifdef AISLING_FX
     h = hash(h, (uint32_t)en_pedal);
+#endif
+#ifdef AISLING_FX
+    if (ped_bigband(0))
+        return;
 #endif
     if (msg)
         h = hash(hash(h, (uint32_t)ui.msg[0][0] << 8 | ui.msg[0][1]), ui.msg_until);
@@ -4562,6 +4569,7 @@ static void draw_fx(uint32_t now)
 #define PED_OFF PED_S.off
 #define PED_TOP PED_S.top
 #define PED_BOT PED_S.bot
+#define PED_WALL 2                               /* how much of a tint its squares have, in 16 */
 static uint16_t ped_col(uint32_t a, uint32_t b, int32_t k, int32_t x, int32_t y)   /* a -> b by k (0..256), at a pixel */
 {
     static const uint8_t BAYER[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
@@ -4580,24 +4588,63 @@ static int32_t ped_in(int32_t s)                 /* how far in its rounded corne
     const int32_t q = s < 208 - s ? s : 208 - s;
     return q < 0 ? 240 : q < 8 ? IN[q] : 0;
 }
+/* AISLING 1.14's wall, for a pedal: 16 x 16 squares of 15 pixels grown from its name, a tint of its own colours, faint
+ * enough to read over */
+static uint16_t ped_wall[16];
+static void ped_wall_grow(void)
+{
+    static const uint8_t RULES[13] = {30, 45, 73, 86, 89, 105, 110, 124, 135, 137, 149, 150, 193};
+    static int was;
+    const char *s = PED_NAME[en_pedal];
+    uint32_t seed = 0x811c9dc5u, x, y, lit, tries;
+    if (was == en_pedal)
+        return;
+    was = en_pedal;
+    for (; *s; s++)
+        seed = (seed ^ (uint8_t)*s) * 0x01000193u;
+    for (tries = 0; tries < 32u; tries++) {      /* (some seeds die out or fill up: the next that leaves a picture) */
+        const uint32_t rule = RULES[(seed >> 16) % 13u];
+        ped_wall[0] = (uint16_t)seed;
+        for (lit = 0, y = 0; y < 16u; y++)
+            for (x = 0; x < 16u; x++) {
+                if (y) {
+                    const uint32_t p = ped_wall[y - 1];
+                    const uint32_t n = (p >> ((x + 15u) & 15u) & 1u) << 2 | (p >> x & 1u) << 1 | (p >> ((x + 1u) & 15u) & 1u);
+                    if (!x)
+                        ped_wall[y] = 0;
+                    ped_wall[y] |= (uint16_t)((rule >> n & 1u) << x);
+                }
+                lit += ped_wall[y] >> x & 1u;
+            }
+        if (lit >= 70u && lit <= 170u)
+            break;
+        seed = (seed ^ seed >> 15) * 0x01000193u + 0x9E3779B9u;
+    }
+}
 static void ped_panel(int32_t top)               /* the panel behind it all, light above, deeper below; the canvas's top on it */
 {
     int32_t x, y, j;
+    ped_wall_grow();
     for (y = 0; y < (int32_t)cv_h; y++) {
         const int32_t s = y + top, in = ped_in(s);
-        uint16_t c[4];
+        const uint32_t row = ped_wall[(uint32_t)(s + MAIN_Y + 1) / 15u & 15u];
+        uint16_t c[4], q[2][4];
         for (j = 0; j < 4; j++)
             c[j] = en_pedal != EN_SAT ? ped_col(PED_TOP, PED_BOT, s * 256 / 208, j, y)   /* (his goes by way of gold) */
                  : s < 112 ? ped_col(PED_TOP, 0xF6C13D, s * 256 / 112, j, y) : ped_col(0xF6C13D, PED_BOT, (s - 112) * 256 / 96, j, y);
-        for (x = 3 + in; x < 237 - in; x++)
-            cv_pset(x, y, s == 0 ? PED_S.edge : c[x & 3]);
+        for (j = 0; j < 4; j++)                  /* (two tints, turn about) */
+            q[0][j] = mix(c[j], en_pedal == EN_MOTH ? C_WHITE : PED_S.lit, PED_WALL), q[1][j] = mix(c[j], PED_S.well, PED_WALL);
+        for (x = 3 + in; x < 237 - in; x++) {
+            const uint32_t k = (uint32_t)x / 15u;
+            cv_pset(x, y, s == 0 ? PED_S.edge : row >> k & 1u ? q[k & 1u][x & 3] : c[x & 3]);
+        }
     }
 }
 static void ped_glow(int32_t cx, int32_t cy, float rx, float ry, uint16_t c, float a)   /* a soft patch, fading to nothing */
 {
     int32_t x, y;
     for (y = -(int32_t)ry; y <= (int32_t)ry; y++)
-        for (x = -(int32_t)rx; x <= (int32_t)rx; x++) {
+        for (x = -(int32_t)rx; x <= (int32_t)rx && (uint32_t)(cy + y) < cv_h; x++) {
             const float dx = (float)x / rx, dy = (float)y / ry, d = 1.0f - dx * dx - dy * dy;
             if (d > 0.0f)
                 px_blend(cx + x, cy + y, c, (uint32_t)(d * a * 16.0f + 0.5f));
@@ -4608,7 +4655,7 @@ static void ped_ball(int32_t cx, int32_t cy, int32_t rx, int32_t ry, uint32_t hi
     const float ix = 1.0f / ((float)rx + 0.4f), iy = 1.0f / ((float)ry + 0.4f);
     int32_t x, y;
     for (y = -ry; y <= ry; y++)
-        for (x = -rx; x <= rx; x++) {
+        for (x = -rx; x <= rx && (uint32_t)(cy + y) < cv_h; x++) {
             const float dx = (float)x * ix, dy = (float)y * iy, d = dx * dx + dy * dy;
             const float lx = dx + 0.35f, ly = dy + 0.45f;
             if (d <= 1.0f)
@@ -4717,6 +4764,89 @@ static void ped_mothhead(void)                   /* Man-Moth's head, behind the 
         disc(120.0f + r * fm_cosf(a), 69.0f + r * fm_sinf(a), 0.9f, RGB(18, 18, 22));
     }
 }
+/* the knob being turned, the whole screen (until 1.5 s after the last turn, as AISLING's dial): the pedal's own knob,
+ * large, its level or its choice in the middle of it. Drawn in the screen's three bands, each when what it shows
+ * changes: band 0 the header's, 1 the main area, 2 the foot */
+static int ped_big(uint32_t now)
+{
+    return PED_FACE && now < ui.touch_until && ui.touched >= 0 && ui.touched < 4 && !oct_ring_on(now) && !flash_on(now) && !card_on(now)
+        && now >= ui.msg_until && !grid_up() && now >= ui.sel_until;
+}
+static void ped_bigray(int32_t cy, float v, float r0, float r1, float th, uint16_t c)
+{
+    const float a = (0.375f + 0.75f * v) * FM_TWO_PI, cs = fm_cosf(a), sn = fm_sinf(a);
+    float d;
+    for (d = r0; d <= r1; d += 1.0f)
+        if ((float)cy + sn * d > -6.0f && (float)cy + sn * d < (float)cv_h + 6.0f)
+            disc(120.5f + cs * d, (float)cy + 0.5f + sn * d, th, c);
+}
+static int ped_bigband(int b)                    /* 0: not showing, draw the usual */
+{
+    static const uint8_t Y[4] = {0, MAIN_Y, KNB_Y, 240};
+    const uint32_t now = plat_ms();
+    const int i = ui.touched, p = en_pedal;
+    int ty, c, v, j, n;
+    int32_t cy;
+    uint32_t h;
+    float f, a;
+    char t[48];
+    const felucca_font_t *fo;
+    if (!ped_big(now))
+        return 0;
+    ty = i ? 0 : EN_PED_TYPES(p), c = EN_PED_MID(p, i), v = en_ped[i];
+    h = hash(hash(0x42494721u, (uint32_t)p | (uint32_t)i << 8 | (uint32_t)b << 16), (uint32_t)v);
+    if (h == ui.sig[b])
+        return 1;
+    ui.sig[b] = h;
+    cy = 124 - Y[b];
+    f = ty ? (float)v / (float)(ty - 1) : c ? (float)(v + 50) * 0.01f : (float)v * 0.01f;
+    cv_begin(240, (uint32_t)(Y[b + 1] - Y[b]), K_BG);
+    ped_panel(Y[b] - MAIN_Y - 1);
+    n = ty ? ty - 1 : 20;
+    for (j = 0; j <= n; j++) {                   /* its marks: lit as the small one's */
+        const float m = (float)j / (float)n;
+        const int lit = ty ? j == v : c ? (f < 0.499f ? m >= f - 0.01f && m <= 0.5f : f > 0.501f ? m <= f + 0.01f && m >= 0.5f : j == 10)
+                                        : f > 0.0f && m <= f + 0.01f;
+        ped_bigray(cy, m, 76.0f, ty || j % 5 == 0 ? 86.0f : 82.0f, lit ? 3.0f : 1.8f, lit ? PED_HOT : PED_OFF);
+    }
+    a = (0.375f + 0.75f * f) * FM_TWO_PI;
+    if (p == EN_MOTH && (i == 1 || i == 2)) {    /* his eye, the moon in it */
+        ped_ball(120, cy, 68, 68, 0xF4F4F8, 0x8A8A94);
+        ped_ball(120, cy, 64, 64, 0x6E6E7A, 0x020204);
+        ped_glow(120 + (int32_t)(48.0f * fm_cosf(a)), cy + (int32_t)(48.0f * fm_sinf(a)), 24.0f, 24.0f, C_WHITE, 0.5f);
+        ped_ball(120 + (int32_t)(48.0f * fm_cosf(a)), cy + (int32_t)(48.0f * fm_sinf(a)), 11, 11, 0xFFFFFF, 0xF0F0F4);
+    } else if (p == EN_LION) {
+        ped_ball(120, cy, 68, 68, 0xB4F0FF, 0x3C9CC8);
+        ped_ball(120, cy, 65, 65, 0x1C2C5C, 0x0A1230);
+        ped_bigray(cy, f, 46.0f, 58.0f, 3.5f, PED_HOT);
+    } else {
+        ped_glow(123, cy + 12, 76.0f, 72.0f, p == EN_MOTH ? C_BLACK : PED_INK, 0.55f);
+        ped_ball(120, cy, 68, 68, p == EN_MOTH ? 0xB8B8C2 : 0xF3EBDD, p == EN_MOTH ? 0x4A4A54 : 0xC2CDBE);
+        ped_ball(120, cy, 61, 61, p == EN_MOTH ? 0xFFFFFF : 0xFFFDF6, p == EN_MOTH ? 0xB4B4BE : 0xE2E0CE);
+        ped_bigray(cy, f, 43.0f, 54.0f, 3.5f, p == EN_MOTH ? C_BLACK : PED_HOT);
+    }
+    {
+        const uint16_t ink = p == EN_LION || (p == EN_MOTH && (i == 1 || i == 2)) ? C_WHITE : p == EN_MOTH ? C_BLACK : RGB(28, 26, 36);
+        if (c && !v && p == 1)
+            t[0] = 'O', t[1] = 'F', t[2] = 'F', t[3] = 0;
+        else if (ty)
+            caps(t, (p == EN_MOTH ? MOTH_TYPE : p == EN_LION ? LION_VOICE : MOG_TRICK)[v < ty ? v : 0], sizeof t);
+        else
+            itoa_u((uint32_t)(v < 0 ? -v : v), t);
+        fo = ty || t[0] == 'O' ? &FONT_UM : &FONT_L;
+        if (text_w(fo, t) > 88)
+            fo = &FONT_US;
+        text_c(120, cy - (int32_t)fo->h / 2, fo, t, ink);
+        if (c && v)
+            text_c(120, cy + 20, &FONT_XS, p == 1 ? v < 0 ? "ROCK" : "PLUCK" : v < 0 ? "DARK" : "BRIGHT", ink);
+    }
+    caps(t, PED_LABEL[p][i], sizeof t);
+    text_c(120, 3 - Y[b], &FONT_UM, t, p == EN_MOTH || p == EN_LION ? PED_INK : ped_col(PED_TOP, PED_TOP, 0, 0, 0)); /* (on the black above the panel) */
+    caps(t, PED_HELP[p][i], sizeof t);
+    text_c(120, 219 - Y[b], &FONT_XS, t, PED_INK);
+    cv_blit(0, Y[b]);
+    return 1;
+}
 static void lion_face(float oy, uint32_t trip, int roar);
 static void newt_body(int32_t oy);
 static void pyg_body(int32_t oy, int32_t live);
@@ -4730,6 +4860,8 @@ static void draw_ped(uint32_t now)
     const int busy = oct_ring_on(now) || flash_on(now) || card_on(now);
     uint32_t h = hash(0x50454455u, (uint32_t)en_pedal | (uint32_t)K_BG << 8);
     int i;
+    if (ped_bigband(1))
+        return;
     h = hash(h, (uint32_t)K_EIRE | (uint32_t)K_TEXT << 16);
     sat_t = ped_trip;
     h = hash(h, en_pedal == EN_PYG ? (uint32_t)ped_live : en_pedal == EN_SAT ? sat_t : 0u);
@@ -5783,6 +5915,8 @@ static void draw_ped_foot(void)                  /* .. and its foot, where the k
     uint32_t h;
     static uint32_t trip_t;                      /* (the pictures move: eight steps a second while something is played, a third of that at rest) */
     int live, k;
+    if (ped_bigband(2))
+        return;
     plat_fx(&s);
     live = s.state >= 3u;
     if (now - trip_t >= ((en_pedal == 2 ? en_ped_wah > 0.02f : live && fm_maxf(en_fx_level[0], en_fx_level[1]) > 0.02f) ? 125u : 375u)) {
