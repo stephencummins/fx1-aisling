@@ -311,8 +311,8 @@ static const struct {
      RGB(130, 152, 190), RGB(152, 172, 206), RGB(206, 96, 120), RGB(214, 92, 128)},
     {0xFFF8DE, 0xE9C680, RGB(66, 38, 20), RGB(200, 52, 32), RGB(22, 124, 122), RGB(208, 176, 118), RGB(255, 253, 244),
      RGB(196, 160, 100), RGB(214, 180, 122), RGB(40, 146, 138), RGB(226, 104, 52)},
-    {0x2A3F6E, 0x080C1E, RGB(206, 246, 255), RGB(255, 176, 84), RGB(98, 230, 255), RGB(44, 66, 112), RGB(122, 208, 240),
-     RGB(18, 28, 58), RGB(34, 50, 92), RGB(74, 206, 236), RGB(255, 158, 74)},
+    {0x303F6F, 0x080E26, RGB(223, 246, 255), RGB(255, 176, 84), RGB(98, 220, 255), RGB(50, 74, 130), RGB(98, 220, 255),
+     RGB(34, 45, 90), RGB(38, 50, 96), RGB(116, 204, 234), RGB(255, 162, 74)},
 };
 #define PED_S PED_SKIN[en_pedal]
 static const char *const PED_NO[8] = {"1", "2", "3", "4", "5", "6", "7", "8"};
@@ -4630,6 +4630,8 @@ static void ped_dial(int32_t cx, int32_t cy, float v, int centred, int hot, int 
 {
     const uint16_t on = hot ? PED_HOT : PED_LIT;
     int j;
+    if (en_pedal == EN_LION)                     /* (his: a row of lamps for all four, as drawn) */
+        types = 0;
     for (j = types ? 0 : 1; j <= types; j++) {               /* (a choice: a mark each, the chosen one lit) */
         const float m = (float)j / (float)types;
         const int lit = fm_fabsf(m - v) < 0.01f;
@@ -4658,10 +4660,9 @@ static void ped_dial(int32_t cx, int32_t cy, float v, int centred, int hot, int 
         return;
     }
     if (en_pedal == EN_LION) {                   /* (black glass, its rim and its pointer lit) */
-        ped_glow(cx, cy, 23.0f, 23.0f, on, 0.4f);
-        disc((float)cx, (float)cy, 18.0f, on);
-        ped_ball(cx, cy, 16, 16, 0x34486E, 0x070B18);
-        ped_ray(cx, cy, v, 5.0f, 13.0f, 1.7f, hot ? on : PED_INK);
+        disc((float)cx + 0.5f, (float)cy + 0.5f, 17.8f, hot ? on : RGB(127, 220, 245));
+        disc((float)cx + 0.5f, (float)cy + 0.5f, 16.3f, RGB(16, 26, 56));
+        ped_ray(cx, cy, v, 6.0f, 12.0f, 1.3f, hot ? on : C_WHITE);
         return;
     }
     ped_glow(cx + 1, cy + 5, 20.0f, 19.0f, PED_INK, 0.55f);                  /* (its shadow) */
@@ -4678,7 +4679,8 @@ static void ped_meter(int32_t x, const char *name, float v, uint16_t c)
     cv_round(x0, 124, 70, 7, 3, PED_S.wel2);
     if (w > 4) {
         cv_round(x0, 123, w, 8, 3, c);
-        cv_rect(x0 + 3, 124, w - 6, 2, mix(c, C_WHITE, 7));   /* (a shine along it) */
+        if (en_pedal != EN_LION)
+            cv_rect(x0 + 3, 124, w - 6, 2, mix(c, C_WHITE, 7));   /* (a shine along it) */
     }
 }
 static void ped_mothhead(void)                   /* Man-Moth's head, behind the two dials that are his eyes: fur, feelers, tongue */
@@ -4706,6 +4708,7 @@ static void ped_mothhead(void)                   /* Man-Moth's head, behind the 
         disc(120.0f + r * fm_cosf(a), 69.0f + r * fm_sinf(a), 0.9f, RGB(18, 18, 22));
     }
 }
+static void lion_face(float oy, uint32_t trip, int roar);
 static void draw_ped(uint32_t now)
 {
     const float l = fm_maxf(en_fx_level[0], en_fx_level[1]);
@@ -4760,6 +4763,8 @@ static void draw_ped(uint32_t now)
         ped_meter(128, "ROAR", en_ped_wah, PED_S.in2);
     else
         ped_meter(122, "HOLD", en_ped_wah, PED_S.in2);
+    if (en_pedal == EN_LION)
+        lion_face((float)(KNB_Y - MAIN_Y), 0, 0);   /* (the tops of his ears) */
     draw_oct(now);
     draw_card(now);
     draw_flash(now);
@@ -5155,122 +5160,204 @@ static void ped_newt(uint32_t trip, int going)    /* Newtral's: his name, and a 
     cv_text(10, 12, &FONT_UM, "NEWTRAL", PED_INK);
     cv_text(11, 12, &FONT_UM, "NEWTRAL", PED_INK);
 }
-static void lion_limb(const float *q, float g, uint16_t c)   /* a tapered limb, x y r to x y r, g wider all round */
+static const uint8_t LION_WORD[405] = {   /* L-ion, small capitals, as Stephen drew it: 54 by 15, a level a nibble */
+    0, 40, 136, 136, 80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 2, 255, 247, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 239, 244, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 68, 32, 0, 0, 2, 0, 0, 0, 0, 0, 0,
+    0, 0, 239, 244, 0, 0, 0, 0, 0, 0, 5, 239, 247, 0, 6, 223, 186, 238, 128, 0, 14, 64, 0, 1, 159, 252, 48,
+    0, 0, 239, 244, 0, 0, 0, 0, 0, 0, 0, 175, 224, 0, 175, 226, 0, 28, 252, 16, 13, 244, 0, 0, 15, 246, 0,
+    0, 0, 239, 244, 0, 0, 0, 0, 0, 0, 0, 175, 224, 6, 255, 80, 0, 2, 255, 144, 13, 255, 80, 0, 15, 246, 0,
+    0, 0, 239, 244, 0, 0, 0, 0, 0, 0, 0, 175, 224, 12, 254, 0, 0, 0, 191, 241, 13, 255, 245, 0, 15, 246, 0,
+    0, 0, 239, 244, 0, 0, 0, 102, 102, 101, 0, 175, 224, 15, 251, 0, 0, 0, 159, 244, 13, 251, 207, 96, 15, 246, 0,
+    0, 0, 239, 244, 0, 0, 2, 255, 255, 255, 0, 175, 224, 31, 250, 0, 0, 0, 143, 245, 13, 250, 27, 246, 15, 246, 0,
+    0, 0, 239, 244, 0, 0, 0, 34, 34, 34, 0, 175, 224, 15, 251, 0, 0, 0, 159, 244, 13, 250, 1, 191, 127, 246, 0,
+    0, 0, 239, 244, 0, 0, 40, 0, 0, 0, 0, 175, 224, 12, 254, 0, 0, 0, 191, 241, 13, 250, 0, 10, 255, 246, 0,
+    0, 0, 239, 244, 0, 0, 165, 0, 0, 0, 0, 175, 224, 6, 255, 80, 0, 2, 255, 128, 13, 250, 0, 0, 175, 246, 0,
+    0, 0, 239, 244, 0, 58, 242, 0, 0, 0, 0, 175, 224, 0, 159, 227, 0, 28, 252, 0, 13, 250, 0, 0, 9, 246, 0,
+    0, 42, 255, 255, 255, 255, 224, 0, 0, 0, 6, 239, 247, 0, 5, 207, 186, 237, 112, 0, 127, 254, 80, 0, 0, 152, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 52, 32, 0, 0, 0, 0, 0, 0, 0, 2, 0,
+};
+
+static void lion_seg(float x0, float y0, float x1, float y1, float r, uint16_t c)   /* a line, its edges smooth */
 {
-    const float dx = q[3] - q[0], dy = q[4] - q[1];
-    const int m = (int)fm_maxf(fm_fabsf(dx), fm_fabsf(dy)) + 1;
-    int j;
-    for (j = 0; j <= m; j++) {
-        const float u = (float)j / (float)m;
-        disc(q[0] + dx * u, q[1] + dy * u, q[2] + (q[5] - q[2]) * u + g, c);
+    const float dx = x1 - x0, dy = y1 - y0, n = dx * dx + dy * dy, il = n > 0.0f ? 1.0f / n : 0.0f;
+    const int32_t ax = (int32_t)fm_floorf(fm_minf(x0, x1) - r - 1.0f), bx = (int32_t)(fm_maxf(x0, x1) + r + 1.0f);
+    const int32_t ay = (int32_t)fm_floorf(fm_minf(y0, y1) - r - 1.0f), by = (int32_t)(fm_maxf(y0, y1) + r + 1.0f);
+    int32_t x, y;
+    for (y = ay < 0 ? 0 : ay; y <= by && y < (int32_t)cv_h; y++)
+        for (x = ax; x <= bx; x++) {
+            const float px = (float)x + 0.5f - x0, py = (float)y + 0.5f - y0, u = fm_clampf((px * dx + py * dy) * il, 0.0f, 1.0f);
+            const float ex = px - u * dx, ey = py - u * dy;
+            px_blend(x, y, c, (uint32_t)(fm_clampf(r + 0.5f - fm_sqrtf(ex * ex + ey * ey), 0.0f, 1.0f) * 16.0f + 0.5f));
+        }
+}
+/* the face is kept in fifteenths of a pixel, one side of it: x out from the middle, y down from ten pixels over the foot */
+#define LN_X(i) (120.0f + s * (float)(i) * (1.0f / 15.0f))
+#define LN_Y(i) ((float)(i) * (1.0f / 15.0f) - 10.33f + oy)
+static void lion_line(const int16_t *p, int n, float s, float oy, float r, uint16_t c)
+{
+    for (; n > 1; n--, p += 2)
+        lion_seg(LN_X(p[0]), LN_Y(p[1]), LN_X(p[2]), LN_Y(p[3]), r, c);
+}
+static void lion_fill(const int16_t *p, int n, float s, float oy, uint16_t c)   /* a closed shape, four looks a pixel */
+{
+    float x0 = 240.0f, x1 = 0.0f, y0 = 240.0f, y1 = -240.0f;
+    int32_t x, y;
+    int i, k;
+    for (i = 0; i < n; i++) {
+        x0 = fm_minf(x0, LN_X(p[2 * i])), x1 = fm_maxf(x1, LN_X(p[2 * i]));
+        y0 = fm_minf(y0, LN_Y(p[2 * i + 1])), y1 = fm_maxf(y1, LN_Y(p[2 * i + 1]));
+    }
+    for (y = y0 < 0.0f ? 0 : (int32_t)y0; y <= (int32_t)y1 && y < (int32_t)cv_h; y++)
+        for (x = (int32_t)x0; x <= (int32_t)x1; x++) {
+            uint32_t in = 0;
+            for (k = 0; k < 4; k++) {
+                const float qx = (float)x + (k & 1 ? 0.75f : 0.25f), qy = (float)y + (k & 2 ? 0.75f : 0.25f);
+                int odd = 0;
+                for (i = 0; i < n; i++) {
+                    const int j = i + 1 < n ? i + 1 : 0;
+                    const float ya = LN_Y(p[2 * i + 1]), yb = LN_Y(p[2 * j + 1]);
+                    if ((ya > qy) != (yb > qy) && qx < LN_X(p[2 * i]) + (qy - ya) * (LN_X(p[2 * j]) - LN_X(p[2 * i])) / (yb - ya))
+                        odd = !odd;
+                }
+                in += odd ? 4u : 0u;
+            }
+            px_blend(x, y, c, in);
+        }
+}
+static void lion_face(float oy, uint32_t trip, int roar)   /* his head, full on, a mane of circuit round it. The tops of his ears are
+                                                            * in the canvas above: it draws the same, oy lower, and sees only those */
+{
+    static const int16_t MANE[8][6] = {{428, 60, 235, 60, 215, 85}, {593, 122, 288, 122, 265, 145}, {482, 184, 315, 184, 255, 232}, {718, 254, 330, 254, 255, 300},
+                                       {718, 640, 330, 640, 220, 580}, {510, 708, 310, 708, 195, 635}, {635, 771, 285, 771, 155, 690}, {442, 833, 230, 833, 95, 730}};
+    static const int16_t EAR[] = {247, 270, 265, 120, 188, 72, 125, 175}, EARIN[] = {235, 150, 198, 125, 165, 175, 212, 205, 235, 150};
+    static const int16_t HEAD[] = {0, 172, 110, 153, 210, 215, 260, 330, 252, 450, 210, 595, 145, 690, 55, 725, 0, 785};
+    static const int16_t EYE[] = {180, 300, 48, 368, 82, 400, 168, 365}, NOSE[] = {0, 468, 94, 468, 45, 540, 0, 558};
+    static const int16_t BRIDGE[] = {34, 202, 62, 300, 40, 380, 88, 470}, CHEEK[] = {208, 418, 159, 458, 159, 522}, LIP[] = {0, 605, 85, 640, 170, 570};
+    const uint16_t cy = RGB(98, 220, 255), or_ = RGB(255, 154, 56), dark = RGB(10, 21, 51), white = RGB(242, 253, 255);
+    const float d = (float)roar;
+    int i, k;
+    for (k = 0; k < 2; k++) {
+        const float s = k ? 1.0f : -1.0f;
+        for (i = 0; i < 8; i++) {
+            const int16_t *m = MANE[i];
+            const uint16_t c = i == 2 || i == 5 ? cy : or_;
+            const float x = LN_X(m[0]), y = LN_Y(m[1]);
+            const uint32_t t = (trip * 2u + (uint32_t)i * 7u) % 24u;
+            if (y < -6.0f || y > (float)cv_h + 6.0f)
+                continue;
+            ped_glow((int32_t)x, (int32_t)y, 7.0f, 6.0f, c, 0.22f);
+            lion_line(m, 3, s, oy, 0.55f, c);
+            if (oy == 0.0f && i > 1 && t < 16u) {   /* a spark running out from him to the end of it */
+                const float u = (float)t * (1.0f / 15.0f), sx = LN_X(m[2]) + (x - LN_X(m[2])) * u;
+                ped_glow((int32_t)sx, (int32_t)y, 4.0f, 3.0f, c, 0.6f);
+                lion_seg(sx - 1.5f, y, sx + 1.5f, y, 0.8f, C_WHITE);
+            }
+            disc(x, y, 2.0f, oy == 0.0f && i > 1 && (t == 14u || t == 15u || t == 16u) ? C_WHITE : c);
+            disc(x, y, 0.95f, dark);
+        }
+    }
+    ped_glow(120, (int32_t)(18.0f + oy), 29.0f, 30.0f, cy, 0.22f + 0.02f * d);
+    for (k = 0; k < 2; k++) {
+        const float s = k ? 1.0f : -1.0f;
+        lion_fill(EAR, 4, s, oy, dark);
+        lion_fill(EARIN, 4, s, oy, RGB(94, 40, 18));
+        lion_line(EARIN, 5, s, oy, 0.2f, or_);
+        lion_line(EAR, 4, s, oy, 0.75f, cy);
+    }
+    for (k = 0; k < 2; k++)
+        lion_fill(HEAD, 9, k ? 1.0f : -1.0f, oy, dark);
+    if (oy == 0.0f && roar > 1) {                /* his throat, alight, and the jaw's line dropping away from the lip */
+        ped_glow(120, 32, 4.0f + 0.6f * d, 1.5f + 0.4f * d, or_, 1.0f);
+        ped_glow(120, 32, 2.0f + 0.4f * d, 0.8f + 0.25f * d, RGB(255, 236, 190), 1.0f);
+    }
+    for (k = 0; k < 2; k++) {
+        const float s = k ? 1.0f : -1.0f;
+        lion_line(HEAD, 9, s, oy, 0.8f, cy);
+        if (oy > 0.0f)
+            continue;
+        lion_line(BRIDGE, 4, s, oy, 0.25f, cy);
+        lion_line(CHEEK, 3, s, oy, 0.25f, cy);
+        disc(LN_X(159), LN_Y(522), 1.0f, cy);
+        lion_line(LIP, 3, s, oy, 0.3f, cy);
+        lion_seg(LN_X(118), LN_Y(218), LN_X(118), LN_Y(278), 0.3f, or_);
+        disc(LN_X(118), LN_Y(218), 1.0f, or_);
+        if (roar)
+            ped_glow((int32_t)LN_X(115), 14, 6.0f + 0.5f * d, 4.0f + 0.4f * d, C_WHITE, 0.08f * d);
+        lion_fill(EYE, 4, s, oy, white);
+        lion_fill(NOSE, 4, s, oy, or_);
+    }
+    if (oy == 0.0f) {
+        lion_seg(120.0f, LN_Y(545), 120.0f, LN_Y(605), 0.3f, cy);
+        lion_seg(117.0f - 0.15f * d, LN_Y(682) + 0.22f * d, 123.0f + 0.15f * d, LN_Y(682) + 0.22f * d, 0.3f, cy);
     }
 }
-static void ped_lion(uint32_t trip, int roar)    /* L-ion's: his name, and the whole of him from the side, striding over a grid that runs
-                                                  * past: a dark body with a lit edge, a mane alight, his light left behind him; he
-                                                  * roars as he sounds (roar 0..8) */
+static void lion_wave(int32_t x0, int32_t n, float amp, float per, float ph, uint16_t c)   /* n across, from x0: swelling to amp and away */
 {
-    static const int8_t COS8[8] = {10, 7, 0, -7, -10, -7, 0, 7};
-    static const float BODY[][6] = {{127, 21, 7.5f, 146, 21, 6.5f}, {146, 21, 6.5f, 166, 20, 9}, {166, 19, 9, 184, 13, 7}};
-    static const int8_t MANE[][2] = {{8, -11}, {1, -12}, {-7, -11}, {-14, -8}, {-19, -3}, {-20, 5}, {-16, 12}, {-9, 17}, {-1, 18}, {6, 14}};   /* (from 176, 15) */
-    const uint16_t cy = RGB(70, 214, 255), or_ = RGB(255, 142, 48), gold = RGB(255, 196, 92), dim = RGB(38, 82, 140), edge = RGB(44, 122, 176);
-    const uint16_t skin = RGB(20, 44, 88), far_ = RGB(12, 26, 56), rust = RGB(150, 58, 22);
-    const float d = (float)roar, sway = 0.1f * (float)COS8[(trip >> 1) & 7u], up = 0.05f * (float)COS8[(trip * 2u) & 7u];
-    float leg[4][2][6];
-    int32_t i, x, y, k;
-    ped_glow(160, 34, 76.0f, 15.0f, RGB(60, 110, 190), 0.6f);               /* the light at the edge of the world */
-    for (y = 35; y < (int32_t)cv_h; y++) {       /* the grid: lines away to one point, sliding by as he goes, and across */
+    int8_t f[212];                               /* (its height every half a pixel, in sixths of one) */
+    const int32_t m = 2 * n + 12, h = (int32_t)amp + 7;
+    int32_t x, y, j;
+    for (j = 0; j < m && j < 212; j++) {
+        const float u = (float)(j - 6) * 0.5f, q = fm_clampf(u / (float)n, 0.0f, 1.0f), w = fm_sinf(q * (FM_TWO_PI * 0.5f));
+        f[j] = (int8_t)(6.0f * amp * w * w * fm_sinf(u * (FM_TWO_PI / per) - ph));
+    }
+    for (y = -h; y <= h; y++)
+        for (x = 0; x < n; x++) {
+            int32_t best = 1 << 20;
+            float d;
+            if (x0 + x >= 237)
+                break;
+            for (j = 0; j <= 12; j++) {
+                const int32_t ex = (j - 6) * 3 - 3, ey = y * 6 + 3 - f[2 * x + j], e = ex * ex + ey * ey;
+                best = e < best ? e : best;
+            }
+            if (best > 36 * 25)
+                continue;
+            d = fm_sqrtf((float)best) * (1.0f / 6.0f);
+            px_blend(x0 + x, 19 + y, c, (uint32_t)(fm_clampf((4.6f - d) * 0.6f, 0.0f, 1.0f) * 4.5f));   /* its light, itself, and the white of it */
+            px_blend(x0 + x, 19 + y, c, (uint32_t)(fm_clampf(1.6f - d, 0.0f, 1.0f) * 16.0f));
+            px_blend(x0 + x, 19 + y, C_WHITE, (uint32_t)(fm_clampf(1.0f - d, 0.0f, 1.0f) * 15.0f));
+        }
+}
+static void ped_lion(uint32_t trip, int roar)    /* L-ion's (Stephen's drawing): the harp comes in on the left, a thin blue wave, and
+                                                  * goes out of him on the right, big and orange; a grid slides by below (roar 0..8) */
+{
+    const uint16_t cy = RGB(98, 220, 255), or_ = RGB(255, 154, 56), dim = RGB(44, 78, 156), ink = RGB(5, 14, 36);
+    const float d = (float)roar * 0.125f, turn = (float)trip * (FM_TWO_PI / 24.0f);
+    int32_t x, y, i;
+    for (i = 0; i < 6; i++) {                    /* the grid: across, nearer and nearer, and away to one point */
+        const float t = ((float)i + (float)(trip % 8u) * 0.125f) * (1.0f / 6.0f), gy = 35.0f + 31.0f * t * t;
+        lion_seg(3.0f, gy, 237.0f, gy, 0.05f + 0.25f * t, dim);
+    }
+    lion_seg(3.0f, 35.0f, 237.0f, 35.0f, 0.2f, dim);
+    for (i = -7; i <= 7; i++) {
+        const float k = 1.25f * (float)i;
+        lion_seg(120.0f + k * 13.0f, 35.0f, 120.0f + k * 46.0f, 68.0f, 0.1f, dim);
+    }
+    for (i = 0; i < 2; i++) {                    /* in along the floor, up, and to him */
+        const float r = i ? 1.0f : 2.8f;
+        const uint16_t c = i ? cy : RGB(42, 82, 122);
+        lion_seg(8.0f, 36.5f, 64.5f, 36.5f, r, c);
+        lion_seg(64.5f, 19.5f, 64.5f, 36.5f, r, c);
+    }
+    lion_seg(8.0f, 36.5f, 64.5f, 36.5f, 0.0f, C_WHITE);
+    lion_seg(64.5f, 19.5f, 64.5f, 36.5f, 0.0f, C_WHITE);
+    lion_wave(65, 38, 4.0f + 3.5f * d, 7.2f, 3.0f * turn, cy);
+    lion_wave(136, 100, 8.5f + 7.5f * d, 10.4f, 3.0f * turn, or_);
+    for (i = 0; i < 5; i++)                      /* his name, a dark edge round it first */
+        for (y = 0; y < 15; y++)
+            for (x = 0; x < 54; x++) {
+                const uint32_t b = LION_WORD[y * 27 + (x >> 1)], a = x & 1 ? b & 15u : b >> 4;
+                px_blend(8 + x + (i == 0 ? -1 : i == 1 ? 1 : 0), 9 + y + (i == 2 ? -1 : i == 3 ? 1 : 0), i < 4 ? ink : PED_INK, a + (a >> 3));
+            }
+    lion_face(0.0f, trip, roar);
+    for (y = 0; y < (int32_t)cv_h; y++) {        /* (nothing over the panel's round corners) */
         const int32_t in = ped_in(y + 143);
-        const float z = 60.0f / (float)(y - 31), z1 = 60.0f / (float)(y - 30);
-        const int across = (int)(z * 1.6f) != (int)(z1 * 1.6f);
-        for (x = 3 + in; x < 237 - in; x++) {
-            const float w = ((float)(x - 120) * z) * (0.55f / 60.0f) + 220.0f + (float)(trip % 8u) * 0.125f, fr = w - (float)(int)w;
-            if (across || fr < z * (0.55f / 60.0f))
-                px_blend(x, y, dim, (uint32_t)(y < 41 ? 5 : 9));
+        for (x = 0; x < 3 + in; x++) {
+            cv_pset(x, y, K_BG);
+            cv_pset(239 - x, y, K_BG);
         }
     }
-    for (x = 5; x < 128; x++)                    /* the light he leaves behind him */
-        for (y = 37; y < 43; y++)
-            px_blend(x, y, y == 37 ? gold : or_, (uint32_t)((x - 4) * (y == 37 ? 14 : 5) / 124));
-    for (k = 0; k < 4; k++) {                    /* his legs: far fore, far hind, near fore, near hind; eight steps to a stride */
-        const uint32_t ph = trip + (k == 0 ? 4u : k == 1 ? 6u : k == 2 ? 0u : 2u);
-        const float c = 0.1f * (float)COS8[ph & 7u], s = 0.1f * (float)COS8[(ph + 6u) & 7u], hx = k & 1 ? 126.0f : 167.0f, lift = s > 0.0f ? 6.0f * s : 0.0f;
-        const float fx = hx + (k & 1 ? -2.0f : 2.0f) + 10.0f * c, fy = 42.0f - lift, kx = 0.5f * (hx + fx) + (k & 1 ? -2.5f : 2.0f) + (lift > 0.0f ? 2.0f : 0.0f);
-        const float a[6] = {hx, 23.0f, k & 1 ? 6.0f : 5.0f, kx, 33.0f - 0.4f * lift, 2.8f}, b[6] = {kx, 33.0f - 0.4f * lift, 2.8f, fx, fy, 1.8f};
-        for (i = 0; i < 6; i++) {
-            leg[k][0][i] = a[i];
-            leg[k][1][i] = b[i];
-        }
-    }
-    ped_glow(148, 24, 44.0f, 17.0f, cy, 0.16f);
-    ped_glow(174, 16, 30.0f, 26.0f, or_, 0.35f + 0.04f * d);
-    for (k = 0; k < 2; k++)                      /* (the far pair, dimmer) */
-        for (y = 0; y < 2; y++) {
-            for (i = 0; i < 2; i++)
-                lion_limb(leg[k][i], y ? 0.0f : 1.1f, y ? far_ : edge);
-            disc(leg[k][1][3] + 2.0f, leg[k][1][4] + 0.3f, y ? 1.6f : 2.7f, y ? far_ : edge);
-        }
-    for (y = 0; y < 2; y++) {                    /* the edge first, all of it, and the dark inside over it: one outline round the lot */
-        const float g = y ? 0.0f : 1.2f;
-        const uint16_t c = y ? skin : cy;
-        const float t1[6] = {120, 18, 1.4f, 109, 22 + sway, 1.0f}, t2[6] = {109, 22 + sway, 1.0f, 99, 17 + 2 * sway, 0.8f}, t3[6] = {99, 17 + 2 * sway, 0.8f, 95, 8 + 3 * sway, 0.7f};
-        lion_limb(t1, g, c);
-        lion_limb(t2, g, c);
-        lion_limb(t3, g, c);
-        for (i = 0; i < 3; i++)
-            lion_limb(BODY[i], g, c);
-        for (k = 2; k < 4; k++) {
-            for (i = 0; i < 2; i++)
-                lion_limb(leg[k][i], g, c);
-            disc(leg[k][1][3] + 2.0f, leg[k][1][4] + 0.3f, 1.8f + g, c);
-        }
-    }
-    for (i = 0; i < 5; i++)                      /* a light running along his flank */
-        disc(130.0f + 6.0f * (float)i, 19.0f + (i & 1 ? 0.5f : 0.0f), 0.9f, (uint32_t)i == (trip % 5u) ? C_WHITE : cy);
-    ped_glow(95, (int32_t)(6 + 3 * sway), 7.0f, 7.0f, or_, 0.5f);            /* the end of his tail */
-    disc(95.0f, 7.0f + 3.0f * sway, 3.0f, or_);
-    disc(94.0f, 4.0f + 3.0f * sway, 1.8f, gold);
-    for (y = 0; y < 3; y++)                      /* the mane: locks blown back, each with its own light */
-        for (i = 0; i < 10; i++) {
-            const float w = 0.12f * (float)COS8[(trip + (uint32_t)i * 3u) & 7u], out = 1.0f + 0.018f * d;
-            const float ex = 176.0f + (float)MANE[i][0] * out - w, ey = 15.0f + (float)MANE[i][1] * out + w;
-            const float in = y == 2 ? 0.55f : 1.0f;
-            const float q[6] = {176.0f, 15.0f, y == 0 ? 8.2f : y == 1 ? 7.0f : 2.0f, 176.0f + (ex - 176.0f) * in, 15.0f + (ey - 15.0f) * in, y == 0 ? 1.7f : 0.6f};
-            lion_limb(q, 0.0f, y == 0 ? or_ : y == 1 ? rust : or_);
-        }
-    if (roar > 1) {                              /* his throat, alight, and the roar going out */
-        disc(192.0f, 18.5f, 0.45f * d, or_);
-        disc(193.0f, 18.5f, 0.25f * d, gold);
-        for (k = 0; k < 3; k++) {
-            const int32_t r = 7 + (int32_t)((trip * 3u + (uint32_t)k * 9u) % 27u);
-            for (y = -r; y <= r; y++)
-                for (x = r / 2; x <= r + 1; x++) {
-                    const int32_t q = x * x + y * y;
-                    if (y * 5 < x * 4 && -y * 5 < x * 4 && q >= (r - 1) * (r - 1) && q < (r + 1) * (r + 1) && 200 + x < 237 && 18 + y >= 0)
-                        px_blend(200 + x, 18 + y, k & 1 ? cy : gold, (uint32_t)((36 - r) * (6 + roar) / 24));
-                }
-        }
-    }
-    for (y = 0; y < 2; y++) {                    /* his head: ear, brow, muzzle, and the jaw that drops */
-        const float g = y ? 0.0f : 1.2f;
-        const uint16_t c = y ? skin : cy;
-        const float jaw[6] = {187, 19 + 0.25f * d, 3.0f, 194 - 0.2f * d, 20.5f + 0.75f * d, 1.7f}, nose[6] = {188, 13.5f - 0.2f * d + up, 5.0f, 198, 16 - 0.45f * d + up, 2.6f};
-        disc(181.0f, 6.0f, 2.8f + g, c);
-        lion_limb(jaw, g, c);
-        disc(185.0f, 13.0f, 6.5f + g, c);
-        lion_limb(nose, g, c);
-    }
-    disc(200.0f, 14.5f - 0.45f * d, 1.5f, or_);  /* nose, eye, and a tooth */
-    ped_glow(190, 11, 4.0f, 3.0f, roar ? C_WHITE : or_, 0.5f);
-    disc(189.0f, 11.3f - 0.2f * d, 1.2f, roar ? C_WHITE : gold);
-    disc(191.0f, 11.8f - 0.2f * d, 0.9f, roar ? C_WHITE : gold);
-    if (roar > 3)
-        for (y = 0; y < 3; y++)
-            px_blend(197, (int32_t)(18.6f - 0.4f * d) + y, C_WHITE, 15u);
-    for (i = 0; i < 3; i++)                      /* the name, lit from behind */
-        ped_glow(28 + 14 * i, 23, 27.0f, 14.0f, cy, 0.22f);
-    cv_text(12, 14, &FONT_UM, "L-ION", RGB(6, 10, 26));
-    cv_text(10, 12, &FONT_UM, "L-ION", PED_INK);
-    cv_text(11, 12, &FONT_UM, "L-ION", PED_INK);
 }
 static void draw_ped_foot(void)                  /* .. and its foot, where the knob strip is */
 {
@@ -5315,6 +5402,9 @@ static void draw_ped_foot(void)                  /* .. and its foot, where the k
         ped_snail(trip >> 1);
     if (hot)
         caps(t, PED_HELP[en_pedal][ui.touched], sizeof t);
+    if (en_pedal == EN_LION && (hot || live))    /* (a dark edge, to stand clear of his grid) */
+        for (k = 0; k < 4; k++)
+            text_c(120 + (k == 0) - (k == 1), 46 + (k == 2) - (k == 3), &FONT_XS, hot ? t : "PRESETS: CHANGE PEDAL", RGB(9, 15, 41));
     text_c(120, 46, &FONT_XS, hot ? t : live ? "PRESETS: CHANGE PEDAL" : s.card && s.state < 3u ? ST[2] : ST[s.state > 2u ? 2u : s.state],
            hot || live ? PED_INK : PED_HOT);
     cv_blit(0, KNB_Y);
