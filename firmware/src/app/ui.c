@@ -279,17 +279,19 @@ static uint8_t fx_card_wait;
 static uint32_t fx_card_t;
 /* a pedal's knobs in place of HOME's while it is in use */
 #define NPED EN_NPED
-static const char *const PED_NAME[NPED] = {"FX-1", "Undertoad", "Snailmale", "Man-Moth", "Pygmalion"};
+static const char *const PED_NAME[NPED] = {"FX-1", "Undertoad", "Snailmale", "Man-Moth", "Pygmalion", "Newtral"};
 static const char *const MOTH_TYPE[4] = {"Chorus", "Flange", "Phase", "Trem"};
 static const char *const PED_LABEL[NPED][4] = {{0}, {"Sink", "Decay", "Wah", "Dry"}, {"Hold", "Fade", "Tone", "Dry"},
-                                                 {"Type", "Speed", "Depth", "Dry"}, {"Drive", "Fuzz", "Tone", "Dry"}};
+                                                 {"Type", "Speed", "Depth", "Dry"}, {"Drive", "Fuzz", "Tone", "Dry"},
+                                                 {"Time", "Repeats", "Wear", "Dry"}};
 static const char *const PED_HELP[NPED][4] = {{0},
     {"How far the tail sinks: 100, an octave", "How long the tail rings",
      "Left rocks slowly, right by the pluck", "The sound itself; 0 is all wet"},
     {"How loud the held chord is", "How long it lasts; 100, for ever",
      "Left dark, right bright", "The sound itself; 0, the drone alone"},
     {"Chorus, flange, phase, tremolo", "How fast it sways", "How far it sways; 0, not at all", "The sound itself; 0 is all wet"},
-    {"How hard it is pushed", "Left warm and round, right buzzing", "Left dark, right bright", "The clean sound under it"}};
+    {"How hard it is pushed", "Left warm and round, right buzzing", "Left dark, right bright", "The clean sound under it"},
+    {"How far apart the repeats are", "How many; 100, for ever", "How worn the tape is: dull, wobbly", "The sound itself; 0, the echo alone"}};
 /* its own colours, by night and by day alike: soft ones on a light panel, 0xRRGGBB, shaded and dithered to the screen's
  * 565 so a gradient has no bands */
 static const struct {
@@ -305,6 +307,8 @@ static const struct {
      RGB(20, 20, 24), RGB(40, 40, 46), RGB(200, 200, 208), RGB(255, 255, 255)},
     {0xEAF2FC, 0x9FB8DC, RGB(28, 36, 84), RGB(204, 40, 82), RGB(168, 100, 16), RGB(146, 164, 198), RGB(250, 252, 255),
      RGB(130, 152, 190), RGB(152, 172, 206), RGB(206, 96, 120), RGB(214, 92, 128)},
+    {0xFFF8DE, 0xE9C680, RGB(66, 38, 20), RGB(200, 52, 32), RGB(22, 124, 122), RGB(208, 176, 118), RGB(255, 253, 244),
+     RGB(196, 160, 100), RGB(214, 180, 122), RGB(40, 146, 138), RGB(226, 104, 52)},
 };
 #define PED_S PED_SKIN[en_pedal]
 static const char *const PED_NO[8] = {"1", "2", "3", "4", "5", "6", "7", "8"};
@@ -4714,7 +4718,7 @@ static void draw_ped(uint32_t now)
     }
     for (i = 0; i < 4; i++) {
         const int32_t cx = 34 + i * 57 + (i > 1);
-        const int hot = now < ui.touch_until && ui.touched == i, ty = en_pedal == EN_MOTH && !i, c = i == 2 && en_pedal != EN_MOTH, v = en_ped[i];
+        const int hot = now < ui.touch_until && ui.touched == i, ty = en_pedal == EN_MOTH && !i, c = EN_PED_MID(en_pedal, i), v = en_ped[i];
         char t[16];
         caps(t, PED_LABEL[en_pedal][i], sizeof t);
         text_c(cx, 5, &FONT_B, t, hot ? PED_HOT : PED_INK);
@@ -4739,6 +4743,8 @@ static void draw_ped(uint32_t now)
         ped_meter(128, "SWAY", en_ped_wah, PED_S.in2);
     else if (en_pedal == EN_PYG)
         ped_meter(122, "BITE", en_ped_wah, PED_S.in2);
+    else if (en_pedal == EN_NEWT)
+        ped_meter(128, "ECHO", en_ped_wah, PED_S.in2);
     else
         ped_meter(122, "HOLD", en_ped_wah, PED_S.in2);
     draw_oct(now);
@@ -5026,6 +5032,69 @@ static void ped_pyg(uint32_t trip, int32_t live)  /* Pygmalion's: his name, and 
     cv_text(8, 12, &FONT_UM, "PYGMALION", PED_INK);
     cv_text(9, 12, &FONT_UM, "PYGMALION", PED_INK);
 }
+static void ped_newt(uint32_t trip, int going)    /* Newtral's: his name, and a newt with no opinion lying along a gear stick
+                                                  * in neutral, which waggles; while it echoes, his N comes back off the
+                                                  * knob, fainter each time */
+{
+    const float sw = fm_sinf((float)trip * (FM_TWO_PI / 12.0f)), tail = fm_sinf((float)trip * (FM_TWO_PI / 8.0f));
+    const float bx = 148.0f, by = 33.0f, kx = 199.0f + 2.0f * sw, ky = 13.0f + 1.5f * sw;   /* the stick's foot, its knob */
+    const float ux = (kx - bx) * (1.0f / 56.0f), uy = (ky - by) * (1.0f / 56.0f);           /* (a pixel along it) */
+#define NX(s, o) (bx + ux * (s) + uy * (o))      /* a place: s along the stick, o above it */
+#define NY(s, o) (by + uy * (s) - ux * (o))
+    const uint16_t back = RGB(44, 128, 122), edge = RGB(18, 62, 66), belly = RGB(240, 132, 66);
+    int32_t i, k;
+    ped_glow(184, 24, 50.0f, 34.0f, C_WHITE, 0.7f);
+    for (i = 3; i >= 1; i--)                     /* the repeats, off to the right */
+        if (going) {
+            const float u = (float)i - 1.0f + (float)(trip % 8u) * 0.125f;
+            const int32_t x = (int32_t)(kx + 11.0f + 9.0f * u), y = (int32_t)(ky - 7.0f + 2.0f * fm_sinf(2.0f * u + sw));
+            if (x < 226)
+                cv_text(x, y, &FONT_B, "N", mix(PED_S.wel2, PED_S.in2, (uint32_t)(15.0f - 4.0f * u)));
+        }
+    for (k = 1; k >= 0; k--)                     /* the boot, and the stick out of it */
+        for (i = 0; i < 4; i++)
+            disc(bx + (float)i * 1.5f, by + 4.0f - 2.6f * (float)i, 8.0f - 1.5f * (float)i + (float)k, k ? PED_INK : i & 1 ? RGB(120, 92, 74) : RGB(92, 66, 52));
+    pyg_line(NX(8.0f, 0.0f), NY(8.0f, 0.0f), NX(26.0f, 0.0f), NY(26.0f, 0.0f), 2.4f, PED_INK);
+    pyg_line(NX(26.0f, 0.0f), NY(26.0f, 0.0f), kx, ky, 2.4f, PED_INK);
+    pyg_line(NX(8.0f, 0.4f), NY(8.0f, 0.4f), NX(26.0f, 0.4f), NY(26.0f, 0.4f), 1.4f, RGB(196, 202, 212));
+    pyg_line(NX(26.0f, 0.4f), NY(26.0f, 0.4f), kx, ky, 1.4f, RGB(196, 202, 212));
+    ped_ball((int32_t)kx, (int32_t)ky, 10, 10, 0x4A2C1C, 0x2A160C);
+    ped_ball((int32_t)kx, (int32_t)ky, 9, 9, 0xFFFFFF, 0xB9A88C);
+    text_c((int32_t)kx, (int32_t)ky - 8, &FONT_B, "N", PED_HOT);
+    for (k = 1; k >= 0; k--) {                   /* him: tail hanging and swaying, legs either side, body, head */
+        const float e = k ? 1.0f : 0.0f;
+        const uint16_t c = k ? edge : back;
+        for (i = 0; i <= 12; i++) {
+            const float u = (float)i * (1.0f / 12.0f);
+            disc(NX(15.0f - 13.0f * u, 5.0f + 7.0f * u * u) + 3.0f * tail * u * u, NY(15.0f - 13.0f * u, 5.0f + 7.0f * u * u) + tail * u, 2.8f - 1.9f * u + e, c);
+        }
+        for (i = 0; i < 2; i++) {
+            const float s = i ? 32.0f : 18.0f;
+            pyg_line(NX(s, 4.0f), NY(s, 4.0f), NX(s + 2.0f, -4.0f), NY(s + 2.0f, -4.0f), 1.3f + e, c);
+            disc(NX(s + 3.5f, -5.0f), NY(s + 3.5f, -5.0f), 1.6f + e, c);
+        }
+        pyg_line(NX(15.0f, 5.0f), NY(15.0f, 5.0f), NX(35.0f, 5.5f), NY(35.0f, 5.5f), 3.8f + e, c);
+        disc(NX(39.0f, 8.5f), NY(39.0f, 8.5f), 6.0f + e, c);
+        disc(NX(44.0f, 8.0f), NY(44.0f, 8.0f), 4.4f + e, c);
+    }
+    pyg_line(NX(16.0f, 2.6f), NY(16.0f, 2.6f), NX(34.0f, 2.8f), NY(34.0f, 2.8f), 1.1f, belly);
+    for (i = 0; i < 4; i++)                      /* spots down his back */
+        disc(NX(16.0f + 5.0f * (float)i, 7.0f), NY(16.0f + 5.0f * (float)i, 7.0f), 1.0f, RGB(150, 214, 186));
+    {   /* the face: an eye half shut (now and then shut), a mouth as flat as can be */
+        const float x = NX(40.0f, 11.0f), y = NY(40.0f, 11.0f);
+        disc(x, y, 3.3f, edge);
+        disc(x, y, 2.5f, trip == 20u ? back : C_WHITE);
+        if (trip != 20u)
+            disc(x + 0.6f, y + 0.8f, 1.2f, PED_INK);
+        pyg_line(x - 2.6f, y - 1.0f, x + 2.6f, y - 1.0f, 0.8f, trip == 20u ? back : edge);
+        pyg_line(NX(41.0f, 5.6f), NY(41.0f, 5.6f), NX(47.0f, 5.8f), NY(47.0f, 5.8f), 0.6f, edge);
+    }
+#undef NX
+#undef NY
+    cv_text(12, 14, &FONT_UM, "NEWTRAL", RGB(255, 255, 255));
+    cv_text(10, 12, &FONT_UM, "NEWTRAL", PED_INK);
+    cv_text(11, 12, &FONT_UM, "NEWTRAL", PED_INK);
+}
 static void draw_ped_foot(void)                  /* .. and its foot, where the knob strip is */
 {
     static const char *const ST[3] = {"NO COMPUTER OR SOUND CARD", "NO SOUND SENT YET", "WAITING FOR SOUND"};
@@ -5061,6 +5130,8 @@ static void draw_ped_foot(void)                  /* .. and its foot, where the k
         ped_moth(trip);
     else if (en_pedal == EN_PYG)
         ped_pyg(trip, flesh);
+    else if (en_pedal == EN_NEWT)
+        ped_newt(trip, en_ped_wah > 0.03f);
     else
         ped_snail(trip >> 1);
     if (hot)

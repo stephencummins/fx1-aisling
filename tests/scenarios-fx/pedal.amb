@@ -79,8 +79,35 @@ spin K4 -200
 wait 100
 shot pyg-dry.png
 spin PRESET 4
+wait 2500
+expect pedal 5
+expect ped0 60
+expect ped2 45
+shot newt.png
+expect helpfit 0
+spin K1 200
+wait 100
+shot newt-time.png
+spin K2 200
+wait 100
+expect ped1 100
+shot newt-repeats.png
+spin K3 -200
+wait 100
+expect ped2 0
+spin K3 200
+wait 100
+expect ped2 100
+shot newt-wear.png
+spin K4 -200
+wait 100
+shot newt-dry.png
+spin PRESET 4
 wait 300
 expect pedal 1
+spin PRESET -4
+wait 300
+expect pedal 5
 spin PRESET -4
 wait 300
 expect pedal 4
@@ -96,6 +123,9 @@ expect pedal 3
 tapkey w3
 wait 300
 expect pedal 4
+tapkey w4
+wait 300
+expect pedal 5
 tapkey w0
 wait 300
 expect pedal 1

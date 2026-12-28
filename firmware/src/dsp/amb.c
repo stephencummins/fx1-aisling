@@ -5340,8 +5340,8 @@ int en_state_ok(void)                           /* (host tests) the plate's and 
  * away, and the tail stays one octave down however long it rings. Mono, 11.025 kHz.
  * The wah: a resonant band swept 350 Hz .. 2.2 kHz. Turned right, each pluck opens it (the level followed, against
  * its own slow peak, so soft and loud playing sweep alike); turned left, it rocks slowly by itself */
-const int8_t EN_PED_DEF[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}, {60, 45, 0, 30}};
-int en_pedal, en_ped_k[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}, {60, 45, 0, 30}};
+const int8_t EN_PED_DEF[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}, {60, 45, 0, 30}, {60, 50, 45, 100}};
+int en_pedal, en_ped_k[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}, {60, 45, 0, 30}, {60, 50, 45, 100}};
 float en_ped_wah;
 #define UND_N 2048
 #define UND_LO 8
@@ -5995,6 +5995,80 @@ static inline float pygmalion(float in)          /* a sample: the sound in, its 
     py_lp[1] += py_c * (py_lp[0] - py_lp[1]);
     return py_lp[1] * py_m;
 }
+/* (AISLING FX-1) Newtral, a worn tape echo, on the pieces' own tape (they stand aside for a pedal), at half the rate:
+ * up to 1.1 s. Everything that is wrong with it is in the loop, so each repeat is worse than the last: the top goes,
+ * the bottom thins, the speed wavers (a slow wow, a quick flutter, a wander that never repeats) and the level dips
+ * where the tape is worn through. The loop is squashed softly, so at Repeats 100 it goes round for ever and swells no
+ * further than that. Time turned slides the head along the tape: the pitch bends on the way, as it does */
+#define NT_SR (0.5f * EN_SR)
+static float nt_d, nt_dt, nt_fb, nt_wr, nt_lc, nt_hc, nt_lp, nt_hp, nt_acc, nt_y0, nt_y1, nt_pk, nt_wob, nt_wob1, nt_wan, nt_want, nt_dip, nt_dipt, nt_ph[2];
+static int nt_clr, nt_next;
+static uint8_t nt_on, nt_odd;
+static void newt_step(uint32_t n)                /* once a chunk, whatever the pedal: whose the tape is, the knobs eased */
+{
+    const uint8_t on = en_pedal == EN_NEWT;
+    const float e = fm_minf((float)n * (1.0f / EN_SR) / 0.03f, 1.0f), dt = (float)n * (1.0f / EN_SR);
+    if (on != nt_on) {                           /* it changes hands: wiped first, a little a chunk, silent meanwhile */
+        nt_on = on, nt_clr = TAPE_N;
+        nt_d = 0.0f;
+        nt_lp = nt_hp = nt_acc = nt_y0 = nt_y1 = nt_pk = nt_wob = nt_wob1 = nt_wan = nt_want = 0.0f;
+        nt_dip = nt_dipt = 1.0f;
+    }
+    if (nt_clr > 0) {
+        const int k = nt_clr < 4000 ? nt_clr : 4000;
+        nt_clr -= k;
+        memset(tape + nt_clr, 0, (uint32_t)k * sizeof tape[0]);
+    }
+    if (!on)
+        return;
+    {
+        const float r = (float)en_ped_k[EN_NEWT][1] * 0.01f, w = (float)en_ped_k[EN_NEWT][2] * 0.01f;
+        const float lc = FM_TWO_PI / NT_SR * 7000.0f * fm_exp2f(-2.3f * w), hc = FM_TWO_PI / NT_SR * (50.0f + 170.0f * w);
+        nt_dt = NT_SR * 0.07f * fm_exp2f(0.04f * (float)en_ped_k[EN_NEWT][0]);   /* (70 ms .. 1.12 s) */
+        if (nt_d <= 0.0f)
+            nt_d = nt_dt, nt_fb = r, nt_wr = w, nt_lc = lc / (1.0f + lc), nt_hc = hc;
+        nt_fb += (r * (1.0f + (0.08f + 0.22f * w) * r * r) - nt_fb) * e;   /* (past 1 at the very top: what the wear takes, made up) */
+        nt_wr += (w - nt_wr) * e;
+        nt_lc += (lc / (1.0f + lc) - nt_lc) * e, nt_hc += (hc - nt_hc) * e;
+    }
+    if ((nt_next -= (int)n) <= 0) {              /* a new worn patch, a new way to wander */
+        nt_next = 3000 + cl_irand(9000);
+        nt_dipt = cl_frand() < 0.45f * nt_wr ? 1.0f - (0.35f + 0.5f * cl_frand()) * nt_wr : 1.0f;
+        nt_want = cl_frand() * 2.0f - 1.0f;
+    }
+    nt_dip += (nt_dipt - nt_dip) * fm_minf(dt / 0.025f, 1.0f);
+    nt_wan += (nt_want - nt_wan) * fm_minf(dt / 0.25f, 1.0f);
+    nt_ph[0] += 0.7f * dt, nt_ph[1] += 6.7f * dt;
+    nt_ph[0] -= nt_ph[0] >= 1.0f ? 1.0f : 0.0f, nt_ph[1] -= nt_ph[1] >= 1.0f ? 1.0f : 0.0f;
+    nt_wob1 = nt_wr * NT_SR * (0.0036f * fm_sinf(FM_TWO_PI * nt_ph[0]) + 0.00016f * fm_sinf(FM_TWO_PI * nt_ph[1]) + 0.0022f * nt_wan);
+    en_ped_wah = fm_minf(1.4f * fm_sqrtf(nt_pk), 1.0f);   /* (a root: quiet repeats show too) */
+    nt_pk = fm_flush(nt_pk * (1.0f - fm_minf(dt / 0.12f, 1.0f)));
+    nt_lp = fm_flush(nt_lp), nt_hp = fm_flush(nt_hp);
+}
+static inline float newtral(float in)            /* a sample: the sound in, its repeats out */
+{
+    float x, y, a;
+    nt_acc += in;
+    if ((nt_odd ^= 1u) != 0u)
+        return 0.5f * (nt_y0 + nt_y1);
+    x = 0.5f * nt_acc, nt_acc = 0.0f;
+    nt_d += fm_clampf((nt_dt - nt_d) * 0.0003f, -0.6f, 0.6f);
+    nt_wob += (nt_wob1 - nt_wob) * 0.02f;        /* (from chunk to chunk without a step) */
+    y = tape_read(fm_clampf(nt_d + nt_wob, 4.0f, (float)(TAPE_N - 4)));
+    nt_lp += nt_lc * (y - nt_lp);                /* (worn on the way off: the first repeat already a little) */
+    nt_hp += nt_hc * (nt_lp - nt_hp);
+    y = (nt_lp - nt_hp) * nt_dip;
+    x = 1.25f * (x + nt_fb * y);
+    x = fm_clampf(x, -2.5f, 2.5f);
+    x = 0.8f * x * (27.0f + x * x) / (27.0f + 9.0f * x * x);
+    if (++tape_w >= TAPE_N)
+        tape_w = 0;
+    tape[tape_w] = s16(x);
+    a = fm_fabsf(y);
+    nt_pk = a > nt_pk ? a : nt_pk;
+    nt_y0 = nt_y1, nt_y1 = y;
+    return nt_y0;
+}
 #endif
 
 /* ------------------------------------------------------------ parameters --- */
@@ -6296,6 +6370,7 @@ void en_init(void)
     ped_reset();
     sn_env = sn_vol = 0.0f, sn_st = 0, sn_since = SN_REST, en_ped_kept = en_ped_key = 0;
     mo_ph = mo_dep = mo_on = mo_g = 0.0f, mo_was = 0;
+    nt_on = 0, nt_clr = 0;
     ped_off[0] = ped_off[1] = ped_end[0] = ped_end[1] = 0.0f;
 #endif
     memset(pl_buf, 0, sizeof pl_buf);            /* (BERLIN) the plate and the diffusers quiet too: a reset rings with
@@ -9666,6 +9741,13 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
     epk = en_echo_pk;
     for (j = 0; j < n; j++) {
         float wl, wr, l, r, el, er, rin, cl, cr, sd, dry = 1.0f - 0.75f * fx_wash;
+#ifdef AISLING_FX
+        if (nt_clr > 0 || nt_on != (ped == EN_NEWT))   /* (the tape is changing hands) */
+            el = er = 0.0f;
+        else if (nt_on)
+            el = er = 0.85f * newtral(ped_in[j]);
+        else
+#endif
         echoes(esend[j] * eg, &el, &er);
         epk = fm_maxf(epk, fm_fabsf(el + er));   /* (the screen's ripples: the echo as it comes out) */
         rin = (rsend[j] * rg + (el + er) * 0.12f * rev_send) * 0.8f;   /* (the classics pass: less of the echo into
@@ -9822,6 +9904,7 @@ static void control(uint32_t n)                 /* once a chunk: the slow things
         pyg_step(n);
     else
         py_was = 0.0f;
+    newt_step(n);
     pl_decay += ((en_frozen ? 0.9995f : en_pedal == 1 ? 0.6f + 0.0037f * (float)en_ped[1] : en_pedal ? 0.85f : pl_decay_t) - pl_decay) * 0.002f;
 #else
     pl_decay += ((en_frozen ? 0.9995f : pl_decay_t) - pl_decay) * 0.002f;

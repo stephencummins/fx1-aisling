@@ -97,3 +97,28 @@ spin PRESET -4
 wait 300
 expect ped0 2
 expect ped2 90
+# Newtral: his Wear runs from nothing up; kept, and Pygmalion's as they were
+spin PRESET 8
+wait 300
+expect pedal 5
+expect ped2 45
+spin K1 -200
+spin K3 200
+wait 300
+expect ped2 100
+press GLO
+wait 800
+release GLO
+wait 300
+expect dirty 0
+reboot
+wait 1500
+expect pedal 5
+expect ped0 0
+expect ped1 50
+expect ped2 100
+expect ped3 100
+spin PRESET -4
+wait 300
+expect ped1 0
+expect ped2 -50
