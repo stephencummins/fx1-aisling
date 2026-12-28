@@ -5340,8 +5340,8 @@ int en_state_ok(void)                           /* (host tests) the plate's and 
  * away, and the tail stays one octave down however long it rings. Mono, 11.025 kHz.
  * The wah: a resonant band swept 350 Hz .. 2.2 kHz. Turned right, each pluck opens it (the level followed, against
  * its own slow peak, so soft and loud playing sweep alike); turned left, it rocks slowly by itself */
-const int8_t EN_PED_DEF[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}};
-int en_pedal, en_ped_k[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}};
+const int8_t EN_PED_DEF[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}};
+int en_pedal, en_ped_k[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}};
 float en_ped_wah;
 #define UND_N 2048
 #define UND_LO 8
@@ -5843,6 +5843,106 @@ static void snail_step(uint32_t n)               /* once a chunk: the keys, the 
     sn_lo[0] = fm_flush(sn_lo[0]), sn_lo[1] = fm_flush(sn_lo[1]), sn_hi[0] = fm_flush(sn_hi[0]), sn_hi[1] = fm_flush(sn_hi[1]);
     sn_f = fm_flush(sn_f), sn_s = fm_flush(sn_s), sn_av = fm_flush(sn_av);
 }
+/* (AISLING FX-1) Man-Moth, the four classics that sway: chorus (three taps of a short line, a third of a turn apart),
+ * flanger (one tap a side, near the front, fed back), phaser (six all-pass stages a side, fed back), tremolo (the level
+ * itself). Depth 0 is the sound untouched. The line is Undertoad's, at the full rate (46 ms). A turn of Type, or coming from
+ * another pedal, goes through silence in the wet (12 ms out, 12 ms in), so it doesn't click */
+#define MO_MS (EN_SR * 0.001f)
+static float mo_ph, mo_dep, mo_on, mo_g, mo_p[3], mo_dp[3], mo_z[2][6], mo_fb[2];
+static uint32_t mo_w;
+static uint8_t mo_type, mo_was;
+static float ped_off[2], ped_end[2];             /* (a change of pedal, smoothed: render_chunk) */
+static uint8_t ped_last;
+static inline float mo_tap(float d)
+{
+    const uint32_t i = (uint32_t)d;
+    const float f = d - (float)i, a = (float)und_buf[(mo_w - i) & (UND_N - 1u)], b = (float)und_buf[(mo_w - i - 1u) & (UND_N - 1u)];
+    return (a + (b - a) * f) * UND_S;
+}
+static float mo_place(int k, float dep)          /* tap or side k's place now: a delay, an all-pass's coefficient, a level */
+{
+    static const float OFF[4][3] = {{0.0f, 0.3333f, 0.6667f}, {0.0f, 0.25f, 0.0f}, {0.0f, 0.25f, 0.0f}, {0.0f, 0.0f, 0.0f}};
+    float s = mo_ph + OFF[mo_type][k];
+    s = fm_sinf(FM_TWO_PI * (s >= 1.0f ? s - 1.0f : s));
+    if (mo_type == 0) {                          /* (the sway shorter as it goes faster: never more than ~20 cents) */
+        const float hz = 0.1f * fm_exp2f(0.05f * (float)en_ped_k[EN_MOTH][1]);
+        return (13.0f + 2.0f * (float)k + dep * fm_minf(4.5f, 1.9f / hz) * s) * MO_MS;
+    }
+    if (mo_type == 1)
+        return 0.5f * MO_MS * fm_exp2f(1.7f * (1.0f + dep * s));
+    if (mo_type == 2) {
+        const float g = fm_tanf(FM_PI / EN_SR * 750.0f * fm_exp2f(2.0f * dep * s));
+        return (g - 1.0f) / (g + 1.0f);
+    }
+    return 0.5f - 0.5f * s;
+}
+static void moth_step(uint32_t n)                /* once a chunk: the sway, and where each tap is to be at its end */
+{
+    static const float LO[4] = {0.1f, 0.04f, 0.05f, 0.8f}, OCT[4] = {5.0f, 4.6f, 6.0f, 3.6f};   /* 3.2, 1, 3.2, 9.7 Hz at most */
+    const float t = (float)n * (1.0f / EN_SR);
+    const int type = en_ped_k[EN_MOTH][0] & 3;
+    int k, fresh = 0;
+    if (mo_was != EN_MOTH) {                     /* (from another pedal: what it left in the line is not ours) */
+        memset(und_buf, 0, sizeof und_buf);
+        mo_on = mo_g = 0.0f, mo_type = (uint8_t)type, fresh = 1;
+    } else if (type != mo_type && mo_on <= 0.0f)
+        mo_type = (uint8_t)type, fresh = 1;
+    if (fresh) {
+        memset(mo_z, 0, sizeof mo_z);
+        mo_fb[0] = mo_fb[1] = 0.0f;
+    }
+    mo_dep += ((float)en_ped_k[EN_MOTH][2] * 0.01f - mo_dep) * fm_minf(t / 0.05f, 1.0f);
+    mo_ph += t * LO[mo_type] * fm_exp2f(OCT[mo_type] * 0.01f * (float)en_ped_k[EN_MOTH][1]);
+    if (mo_ph >= 1.0f)
+        mo_ph -= 1.0f;
+    for (k = 0; k < 3; k++) {
+        const float to = mo_place(k, mo_dep);
+        if (fresh)
+            mo_p[k] = to;
+        mo_dp[k] = (to - mo_p[k]) / (float)n;
+    }
+    en_ped_wah = mo_dep > 0.005f ? 0.5f + 0.5f * mo_dep * fm_sinf(FM_TWO_PI * mo_ph) : 0.0f;
+    for (k = 0; k < 6; k++)
+        mo_z[0][k] = fm_flush(mo_z[0][k]), mo_z[1][k] = fm_flush(mo_z[1][k]);
+    mo_fb[0] = fm_flush(mo_fb[0]), mo_fb[1] = fm_flush(mo_fb[1]);
+}
+static inline float mo_phase(float x, int c, float a)
+{
+    int k;
+    x += 0.45f * mo_dep * mo_fb[c];
+    for (k = 0; k < 6; k++) {
+        const float y = a * x + mo_z[c][k];
+        mo_z[c][k] = x - a * y;
+        x = y;
+    }
+    return mo_fb[c] = x;
+}
+static inline void moth(float *il, float *ir, float *wl, float *wr)   /* a sample: the sound in, its wet out */
+{
+    const float in = 0.5f * (*il + *ir), to = en_ped_k[EN_MOTH][0] == mo_type ? 1.0f : 0.0f;
+    float g, a = 0.0f, b = 0.0f, x;
+    mo_on += mo_on < to ? 0.0019f : mo_on > to ? -0.0019f : 0.0f;
+    mo_on = mo_on < 0.0f ? 0.0f : mo_on > 1.0f ? 1.0f : mo_on;
+    mo_g += (fm_minf(4.0f * mo_dep, 1.0f) - mo_g) * 0.002f;
+    g = mo_on * mo_g;
+    x = in + (mo_type == 1 ? 0.62f * mo_dep * fm_clampf(mo_fb[0], -1.5f, 1.5f) : 0.0f);
+    und_buf[++mo_w & (UND_N - 1u)] = s16(fm_clampf(x * (1.0f / (32767.0f * UND_S)), -1.0f, 1.0f));
+    if (mo_type == 0) {
+        const float m = 0.5f * mo_tap(mo_p[1]);
+        a = 0.62f * (mo_tap(mo_p[0]) + m), b = 0.62f * (mo_tap(mo_p[2]) + m);
+    } else if (mo_type == 1) {
+        a = mo_tap(mo_p[0]), b = mo_tap(mo_p[1]);
+        mo_fb[0] = 0.5f * (a + b);
+        a *= 0.8f, b *= 0.8f;
+    } else if (mo_type == 2)
+        a = 0.85f * mo_phase(*il, 0, mo_p[0]), b = 0.85f * mo_phase(*ir, 1, mo_p[1]);
+    else {
+        const float v = 1.0f - mo_on * mo_dep * mo_p[0];
+        *il *= v, *ir *= v;
+    }
+    *wl = a * g, *wr = b * g;
+    mo_p[0] += mo_dp[0], mo_p[1] += mo_dp[1], mo_p[2] += mo_dp[2];
+}
 #endif
 
 /* ------------------------------------------------------------ parameters --- */
@@ -6143,6 +6243,8 @@ void en_init(void)
 #ifdef AISLING_FX
     ped_reset();
     sn_env = sn_vol = 0.0f, sn_st = 0, sn_since = SN_REST, en_ped_kept = en_ped_key = 0;
+    mo_ph = mo_dep = mo_on = mo_g = 0.0f, mo_was = 0;
+    ped_off[0] = ped_off[1] = ped_end[0] = ped_end[1] = 0.0f;
 #endif
     memset(pl_buf, 0, sizeof pl_buf);            /* (BERLIN) the plate and the diffusers quiet too: a reset rings with
                                                   * nothing that came before (the short lines clear themselves) */
@@ -9460,6 +9562,7 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
             for (j = 0; j < n; j++) {
                 float il = (float)fxin_at[2 * j] * FXIN_GAIN, ir = (float)fxin_at[2 * j + 1] * FXIN_GAIN;
                 const float al = il < 0.0f ? -il : il, ar = ir < 0.0f ? -ir : ir;
+                float wtl = 0.0f, wtr = 0.0f;
                 if (ped) {                       /* the wah, before the dry and the plate alike */
                     const float m = al > ar ? al : ar;
                     float bp, y;
@@ -9468,11 +9571,13 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
                     il += wah_amt * (y + 0.48f * bp - il);
                     y = 0.35f * svf_lp(wah_c, wah_s[1], ir, &bp);
                     ir += wah_amt * (y + 0.48f * bp - ir);
-                    ped_in[j] = 0.5f * (il + ir);
+                    if (ped == EN_MOTH)
+                        moth(&il, &ir, &wtl, &wtr);
+                    ped_in[j] = 0.5f * (il + ir + wtl + wtr);
                 }
                 fxdry_s += (dry_to - fxdry_s) * 0.002f;
-                mixl[j] = il * fxdry_s;
-                mixr[j] = ir * fxdry_s;
+                mixl[j] = il * fxdry_s + wtl;
+                mixr[j] = ir * fxdry_s + wtr;
                 rsend[j] = esend[j] = (il + ir) * (0.5f * FXIN_SEND);
                 if (al > pl)
                     pl = al;
@@ -9516,6 +9621,8 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
 #ifdef AISLING_FX
         if (ped == 2)
             snail(ped_in[j], &cl, &cr);
+        else if (ped == EN_MOTH)
+            cl = cr = 0.0f;
         else if (ped)                            /* (the cloud's line listens, so Freeze has something to hold) */
             cloud(ped_in[j] * 0.5f, &cl, &cr);
         else
@@ -9543,7 +9650,7 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
 #ifdef AISLING_FX
                 if (ped == 1)
                     x += undertoad(0.5f * (ped_x + ped_in[j])) * ped_g;
-                else if (ped)                    /* (Snail: a small room for what is played; its drone went in above) */
+                else if (ped)                    /* (Snail, Man-Moth: a small room for what is played; Snail's drone went in above) */
                     x += 0.3f * 0.5f * (ped_x + ped_in[j]) * ped_g;
 #endif
                 reverb(x, &nl, &nr);
@@ -9561,6 +9668,15 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
         }
         l = mixl[j] * dry + 1.2f * el + 1.1f * wl + 1.4f * cl;   /* (1.3.0: the Echoplex's taps out) */
         r = mixr[j] * dry + 1.2f * er + 1.1f * wr + 1.4f * cr;
+#if AISLING_FX
+        if (ped != ped_last) {                   /* a change of pedal: from where the sound was, over ~10 ms, not a step */
+            ped_last = (uint8_t)ped;
+            ped_off[0] = ped_end[0] - l, ped_off[1] = ped_end[1] - r;
+        }
+        l += ped_off[0], r += ped_off[1];
+        ped_off[0] = fm_flush(ped_off[0] * 0.9975f), ped_off[1] = fm_flush(ped_off[1] * 0.9975f);
+        ped_end[0] = l, ped_end[1] = r;
+#endif
         sd = 0.5f * (l - r);                     /* mono below ~80 Hz (the classics pass; was ~150): the side's lows
                                                   * taken out (two poles), so the
                                                   * stabs' and pings' low partials, the echo's and the plate's, sit in
@@ -9643,6 +9759,11 @@ static void control(uint32_t n)                 /* once a chunk: the slow things
         ped_step(n);
     if (en_pedal == 2)
         snail_step(n);
+    if (en_pedal == EN_MOTH)
+        moth_step(n);
+    else if (mo_was == EN_MOTH)                  /* (and the other way: nothing of ours for Undertoad's octave) */
+        memset(und_buf, 0, sizeof und_buf);
+    mo_was = (uint8_t)en_pedal;
     pl_decay += ((en_frozen ? 0.9995f : en_pedal == 1 ? 0.6f + 0.0037f * (float)en_ped[1] : en_pedal ? 0.85f : pl_decay_t) - pl_decay) * 0.002f;
 #else
     pl_decay += ((en_frozen ? 0.9995f : pl_decay_t) - pl_decay) * 0.002f;

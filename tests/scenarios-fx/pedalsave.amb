@@ -34,7 +34,7 @@ expect ped0 70
 expect ped1 0
 expect ped2 0
 expect ped3 100
-spin PRESET 1
+spin PRESET -1
 wait 300
 expect pedal 1
 expect ped0 0
@@ -50,3 +50,23 @@ expect ped2 38
 spin PRESET 1
 wait 300
 expect ped1 0
+# Man-Moth: his Type is one of four, his Depth goes past the others' third knob; both kept
+spin PRESET 1
+wait 300
+expect pedal 3
+expect ped2 60
+spin K1 2
+spin K3 30
+wait 300
+expect ped0 2
+expect ped2 90
+press GLO
+wait 800
+release GLO
+wait 300
+expect dirty 0
+reboot
+wait 1500
+expect pedal 3
+expect ped0 2
+expect ped2 90

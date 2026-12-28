@@ -38,11 +38,39 @@ shot snail-dry.png
 wait 5000
 shot snail-dark.png
 spin PRESET 1
+wait 2500
+expect pedal 3
+expect ped0 0
+shot moth.png
+expect helpfit 0
+spin K2 100
+wait 300
+shot moth-speed.png
+spin K1 1
+wait 900
+expect ped0 1
+shot moth-flange.png
+spin K1 9
+wait 300
+expect ped0 3
+spin K3 -100
+wait 200
+spin K4 -200
+wait 3000
+expect ped2 0
+shot moth-ends.png
+spin PRESET 1
 wait 300
 expect pedal 1
 spin PRESET -1
 wait 300
+expect pedal 3
+spin PRESET -1
+wait 300
 expect pedal 2
+tapkey w2
+wait 300
+expect pedal 3
 tapkey w0
 wait 300
 expect pedal 1

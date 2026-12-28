@@ -386,7 +386,7 @@ void project_apply(void)                         /* (then en_regrow keeps the pi
         for (p = 1; p < EN_NPED; p++)
             for (i = 0; i < 4; i++) {
                 const slot_t *q = &proj.slot[p - 1];
-                const int lo = i == 2 ? -50 : 0, hi = i == 2 ? 50 : 100;
+                const int lo = EN_PED_LO(p, i), hi = EN_PED_HI(p, i);
                 const int v = q->pings_ok == PED_KEPT ? (int8_t)q->pings[i] : p == 1 && proj.pedal ? proj.ped[i] : EN_PED_DEF[p][i];
                 en_ped_k[p][i] = v < lo ? lo : v > hi ? hi : v;
             }

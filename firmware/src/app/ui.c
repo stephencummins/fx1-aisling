@@ -279,13 +279,16 @@ static uint8_t fx_card_wait;
 static uint32_t fx_card_t;
 /* a pedal's knobs in place of HOME's while it is in use */
 #define NPED EN_NPED
-static const char *const PED_NAME[NPED] = {"FX-1", "Undertoad", "Snailmale"};
-static const char *const PED_LABEL[NPED][4] = {{0}, {"Sink", "Decay", "Wah", "Dry"}, {"Hold", "Fade", "Tone", "Dry"}};
+static const char *const PED_NAME[NPED] = {"FX-1", "Undertoad", "Snailmale", "Man-Moth"};
+static const char *const MOTH_TYPE[4] = {"Chorus", "Flange", "Phase", "Trem"};
+static const char *const PED_LABEL[NPED][4] = {{0}, {"Sink", "Decay", "Wah", "Dry"}, {"Hold", "Fade", "Tone", "Dry"},
+                                                 {"Type", "Speed", "Depth", "Dry"}};
 static const char *const PED_HELP[NPED][4] = {{0},
     {"How far the tail sinks: 100, an octave", "How long the tail rings",
      "Left rocks slowly, right by the pluck", "The sound itself; 0 is all wet"},
     {"How loud the held chord is", "How long it lasts; 100, for ever",
-     "Left dark, right bright", "The sound itself; 0, the drone alone"}};
+     "Left dark, right bright", "The sound itself; 0, the drone alone"},
+    {"Chorus, flange, phase, tremolo", "How fast it sways", "How far it sways; 0, not at all", "The sound itself; 0 is all wet"}};
 /* its own colours, by night and by day alike: soft ones on a light panel, 0xRRGGBB, shaded and dithered to the screen's
  * 565 so a gradient has no bands */
 static const struct {
@@ -297,6 +300,8 @@ static const struct {
      RGB(116, 168, 152), RGB(138, 188, 172), RGB(34, 146, 112), RGB(232, 116, 78)},
     {0xFFF2E4, 0xECB3AE, RGB(60, 22, 58), RGB(196, 44, 50), RGB(146, 52, 124), RGB(208, 156, 162), RGB(255, 252, 247),
      RGB(200, 144, 150), RGB(216, 164, 168), RGB(208, 96, 74), RGB(136, 78, 180)},
+    {0x64646E, 0x0A0A0E, RGB(244, 244, 248), RGB(255, 255, 255), RGB(236, 236, 242), RGB(28, 28, 34), RGB(150, 150, 160),
+     RGB(20, 20, 24), RGB(40, 40, 46), RGB(200, 200, 208), RGB(255, 255, 255)},
 };
 #define PED_S PED_SKIN[en_pedal]
 static const char *const PED_NO[8] = {"1", "2", "3", "4", "5", "6", "7", "8"};
@@ -724,8 +729,8 @@ static void knob_range(int k, int *lo, int *hi)
             return;
         }
         if (k >= K_PED0 && k <= K_PED3) {
-            *lo = k == K_PED2 ? -50 : 0;
-            *hi = k == K_PED2 ? 50 : 100;
+            *lo = EN_PED_LO(en_pedal, k - K_PED0);
+            *hi = EN_PED_HI(en_pedal, k - K_PED0);
             return;
         }
         if (k == K_FXIN) {
@@ -825,6 +830,10 @@ static void knob_text(int k, char *b)
         else
             b[0] = 'O', b[1] = 'f', b[2] = 'f', b[3] = 0;
 #ifdef AISLING_FX
+    } else if (k == K_PED0 && en_pedal == EN_MOTH) {
+        const char *n = MOTH_TYPE[v & 3];
+        while ((*b++ = *n++) != 0)
+            ;
     } else if (k == K_FXDRY || (k >= K_PED0 && k <= K_PED3)) {
         if (k == K_PED2 && v == 0 && en_pedal == 1) {
             *b++ = 'O', *b++ = 'f', *b++ = 'f', *b = 0;
@@ -4591,15 +4600,36 @@ static void ped_ray(int32_t cx, int32_t cy, float v, float r0, float r1, float t
     for (d = r0; d <= r1; d += 0.8f)
         disc((float)cx + cs * d, (float)cy + sn * d, th, c);
 }
-static void ped_dial(int32_t cx, int32_t cy, float v, int centred, int hot)
+static void ped_dial(int32_t cx, int32_t cy, float v, int centred, int hot, int types, int eye)
 {
     const uint16_t on = hot ? PED_HOT : PED_LIT;
     int j;
-    for (j = 0; j <= 10; j++) {                  /* eleven marks: lit from the start (or the middle) to the level */
+    for (j = types ? 0 : 1; j <= types; j++) {               /* (a choice: a mark each, the chosen one lit) */
+        const float m = (float)j / (float)types;
+        const int lit = fm_fabsf(m - v) < 0.01f;
+        ped_ray(cx, cy, m, 22.0f, 26.0f, lit ? 2.0f : 1.2f, lit ? on : PED_OFF);
+    }
+    for (j = types ? 11 : 0; j <= 10; j++) {     /* eleven marks: lit from the start (or the middle) to the level */
         const float m = (float)j * 0.1f;
         const int lit = centred ? (v < 0.499f ? m >= v - 0.01f && m <= 0.5f : v > 0.501f ? m <= v + 0.01f && m >= 0.5f : j == 5)
                                 : v > 0.0f && m <= v + 0.01f;
         ped_ray(cx, cy, m, 22.0f, j % 5 ? 24.0f : 26.0f, lit ? 1.7f : 1.0f, lit ? on : PED_OFF);
+    }
+    if (eye) {                                   /* one of Man-Moth's: the moon in it is the pointer */
+        const float a = (0.375f + 0.75f * v) * FM_TWO_PI;
+        const int32_t gx = cx + (int32_t)(12.5f * fm_cosf(a) + 20.5f) - 20, gy = cy + (int32_t)(12.5f * fm_sinf(a) + 20.5f) - 20;
+        ped_ball(cx, cy, 20, 20, 0xF4F4F8, 0x8A8A94);
+        ped_ball(cx, cy, 19, 19, hot ? 0x6E6E7A : 0x3E3E48, 0x020204);
+        ped_glow(gx, gy, 9.0f, 9.0f, C_WHITE, 0.5f);
+        ped_ball(gx, gy, 4, 4, 0xFFFFFF, 0xF0F0F4);
+        return;
+    }
+    if (en_pedal == EN_MOTH) {                   /* (black and white: a steel one) */
+        ped_glow(cx + 1, cy + 5, 21.0f, 20.0f, C_BLACK, 0.9f);
+        ped_ball(cx, cy, 18, 18, 0xB8B8C2, 0x4A4A54);
+        ped_ball(cx, cy, 15, 15, 0xFFFFFF, hot ? 0xE8E8EE : 0xA2A2AE);
+        ped_ray(cx, cy, v, 5.0f, 13.0f, 1.5f, C_BLACK);
+        return;
     }
     ped_glow(cx + 1, cy + 5, 20.0f, 19.0f, PED_INK, 0.55f);                  /* (its shadow) */
     ped_ball(cx, cy, 18, 18, 0xF3EBDD, 0xC2CDBE);                            /* the skirt, then the cap */
@@ -4609,12 +4639,38 @@ static void ped_dial(int32_t cx, int32_t cy, float v, int centred, int hot)
 static void ped_meter(int32_t x, const char *name, float v, uint16_t c)
 {
     const int32_t x0 = x + 28, w = (int32_t)(fm_clampf(v, 0.0f, 1.0f) * 70.0f);
-    cv_text(x, 119, &FONT_XS, name, PED_INK);
+    const int32_t nw = text_w(&FONT_XS, name);
+    cv_text(nw > 24 ? x + 23 - nw : x, 119, &FONT_XS, name, PED_INK);
     cv_round(x0, 123, 70, 8, 3, PED_S.well);
     cv_round(x0, 124, 70, 7, 3, PED_S.wel2);
     if (w > 4) {
         cv_round(x0, 123, w, 8, 3, c);
         cv_rect(x0 + 3, 124, w - 6, 2, mix(c, C_WHITE, 7));   /* (a shine along it) */
+    }
+}
+static void ped_mothhead(void)                   /* Man-Moth's head, behind the two dials that are his eyes: fur, feelers, tongue */
+{
+    int32_t i, s;
+    for (i = 0; i < 40; i++) {
+        const float a = (float)i * (FM_TWO_PI / 40.0f), r = i & 1 ? 1.05f : 0.99f;
+        disc(120.0f + 58.0f * r * fm_cosf(a), 47.0f + 31.0f * r * fm_sinf(a), 3.0f, RGB(30, 30, 36));
+    }
+    ped_ball(120, 47, 58, 31, 0xB4B4BE, 0x4C4C56);
+    for (i = 0; i < 26; i++) {                   /* (tufts) */
+        const float a = (float)i * 2.4f, r = 0.55f + 0.016f * (float)i, x = 120.0f + 54.0f * r * fm_cosf(a), y = 47.0f + 28.0f * r * fm_sinf(a);
+        disc(x, y, 0.8f, RGB(206, 206, 214));
+        disc(x + 1.0f, y + 1.6f, 0.8f, RGB(70, 70, 80));
+    }
+    for (s = -1; s <= 1; s += 2)
+        for (i = 0; i <= 12; i++) {              /* feathered feelers, in the gap between the two names */
+            const float x = 120.0f + (float)s * (1.5f + 0.028f * (float)(i * i)), y = 19.0f - 1.3f * (float)i;
+            disc(x, y, 1.0f, C_WHITE);
+            if (i > 3 && i & 1)
+                disc(x + (float)s * 1.6f, y + 0.8f, 0.6f, RGB(200, 200, 208));
+        }
+    for (i = 0; i < 16; i++) {                   /* his tongue, curled */
+        const float a = (float)i * 0.62f, r = 5.5f - 0.32f * (float)i;
+        disc(120.0f + r * fm_cosf(a), 69.0f + r * fm_sinf(a), 0.9f, RGB(18, 18, 22));
     }
 }
 static void draw_ped(uint32_t now)
@@ -4634,24 +4690,35 @@ static void draw_ped(uint32_t now)
     ui.sig[1] = busy ? 0 : h;                    /* (once more after a message has gone) */
     cv_begin(240, MAIN_H, K_BG);
     ped_panel(-1);
+    if (en_pedal == EN_MOTH) {
+        ped_glow(192, 25 + KNB_Y - MAIN_Y, 45.0f, 40.0f, RGB(190, 190, 200), 0.75f);   /* (the top of his moon's light) */
+        ped_mothhead();
+    }
     for (i = 0; i < 4; i++) {
         const int32_t cx = 34 + i * 57 + (i > 1);
-        const int hot = now < ui.touch_until && ui.touched == i, c = i == 2, v = en_ped[i];
+        const int hot = now < ui.touch_until && ui.touched == i, ty = en_pedal == EN_MOTH && !i, c = i == 2 && en_pedal != EN_MOTH, v = en_ped[i];
         char t[16];
         caps(t, PED_LABEL[en_pedal][i], sizeof t);
         text_c(cx, 5, &FONT_B, t, hot ? PED_HOT : PED_INK);
-        ped_dial(cx, 49, c ? (float)(v + 50) * 0.01f : (float)v * 0.01f, c, hot);
+        ped_dial(cx, 49, ty ? (float)v / 3.0f : c ? (float)(v + 50) * 0.01f : (float)v * 0.01f, c, hot, ty ? 3 : 0,
+                 en_pedal == EN_MOTH && (i == 1 || i == 2));
         if (c && !v && en_pedal == 1)
             t[0] = 'O', t[1] = 'F', t[2] = 'F', t[3] = 0;
         else
             itoa_u((uint32_t)(v < 0 ? -v : v), t);
-        text_c(cx, 76, &FONT_C, t, hot ? PED_HOT : PED_INK);
+        if (ty) {
+            caps(t, MOTH_TYPE[v & 3], sizeof t);
+            text_c(cx, 80, &FONT_B, t, hot ? PED_HOT : PED_INK);
+        } else
+            text_c(cx, 76, &FONT_C, t, hot ? PED_HOT : PED_INK);
         if (c && v)                              /* (which way the wah goes, in a word: no minus sign to miss) */
             text_c(cx, 97, &FONT_XS, en_pedal == 1 ? v < 0 ? "ROCK" : "PLUCK" : v < 0 ? "DARK" : "BRIGHT", PED_INK);
     }
     ped_meter(14, "IN", in, l >= 0.99f ? PED_HOT : PED_S.in);
     if (en_pedal == 1)
         ped_meter(128, "WAH", en_ped[2] ? en_ped_wah : 0.0f, PED_S.in2);
+    else if (en_pedal == EN_MOTH)
+        ped_meter(128, "SWAY", en_ped_wah, PED_S.in2);
     else
         ped_meter(122, "HOLD", en_ped_wah, PED_S.in2);
     draw_oct(now);
@@ -4791,6 +4858,54 @@ static void ped_snail(uint32_t trip)             /* Snailmale's: his name, and h
     cv_text(10, 12, &FONT_UM, "SNAILMALE", PED_INK);
     cv_text(11, 12, &FONT_UM, "SNAILMALE", PED_INK);                         /* (twice: bolder) */
 }
+static void moth_fly(int32_t x, int32_t y, uint32_t trip)   /* he, small, in his hat, his wings going */
+{
+    static const uint8_t W[4] = {9, 7, 4, 7};
+    const int32_t w = W[trip & 3u];
+    int32_t s, k;
+    for (k = 1; k >= 0; k--)                     /* (a black edge first) */
+        for (s = -1; s <= 1; s += 2) {
+            ped_ball(x + s * (2 + w * 3 / 4), y + 5, w * 3 / 4 + k, 4 + k, k ? 0 : 0xD0D0D8, k ? 0 : 0x787884);
+            ped_ball(x + s * (2 + w), y - 1, w + k, 5 + k, k ? 0 : 0xFFFFFF, k ? 0 : 0x9C9CA8);
+        }
+    for (s = -1; s <= 1; s += 2)
+        if (w > 5)
+            disc((float)(x + s * (3 + w)), (float)(y - 1), 1.6f, C_BLACK);
+    ped_ball(x, y + 4, 3, 7, 0x3A3A44, 0x000000);
+    ped_ball(x, y - 4, 4, 4, 0xFFFFFF, 0xC0C0CA);
+    cv_rect(x - 3, y - 5, 2, 3, C_BLACK);
+    cv_rect(x + 2, y - 5, 2, 3, C_BLACK);
+    cv_rect(x - 5, y - 9, 11, 2, C_BLACK);       /* his hat */
+    cv_round(x - 3, y - 13, 7, 6, 2, C_BLACK);
+}
+static void ped_moth(uint32_t trip)              /* Man-Moth's: his name, a city at night, and he going round and round the moon */
+{
+    static const uint8_t ROOF[10][3] = {{128, 12, 39}, {140, 8, 35}, {148, 13, 41}, {161, 9, 34}, {170, 13, 38}, {183, 9, 42}, {192, 12, 36},
+                                        {204, 9, 40}, {213, 10, 32}, {223, 11, 37}};   /* x, w, top */
+    const float a = (float)trip * (FM_TWO_PI / 24.0f), sn = fm_sinf(a);
+    const int32_t mx = 192, my = 21, x = mx + (int32_t)(27.0f * fm_cosf(a) + 40.5f) - 40, y = my + 2 + (int32_t)(8.0f * sn + 20.5f) - 20;
+    int32_t i, k;
+    ped_glow(mx, my + 4, 45.0f, 40.0f, RGB(190, 190, 200), 0.75f);           /* the light round it, breathing */
+    ped_glow(mx, my, 32.0f, 21.0f, C_WHITE, 0.75f + 0.2f * fm_cosf(a));
+    if (sn < 0.0f)                               /* (behind it on the way back) */
+        moth_fly(x, y, trip);
+    ped_ball(mx, my, 18, 18, 0xFFFFFF, 0xD6D6DE);
+    ped_glow(mx - 7, my - 6, 5.0f, 4.0f, RGB(150, 150, 162), 0.7f);
+    ped_glow(mx + 7, my + 3, 4.0f, 4.0f, RGB(150, 150, 162), 0.7f);
+    ped_glow(mx - 3, my + 9, 4.0f, 3.0f, RGB(150, 150, 162), 0.6f);
+    for (k = 0; k < 10; k++) {                   /* the roofs, black, a window lit here and there, one going on and off */
+        cv_rect(ROOF[k][0], ROOF[k][2], ROOF[k][1], 58 - ROOF[k][2], RGB(8, 8, 10));
+        for (i = 0; i < 2; i++)
+            if ((k * 3 + i) % 4 == 0 && (k != 4 || trip < 14u))
+                cv_rect(ROOF[k][0] + 2 + 4 * i, ROOF[k][2] + 3, 2, 3, RGB(250, 250, 236));
+    }
+    cv_rect(164, 28, 1, 6, RGB(8, 8, 10));       /* (an aerial) */
+    if (sn >= 0.0f)
+        moth_fly(x, y, trip);
+    cv_text(14, 14, &FONT_UM, "MAN-MOTH", C_BLACK);                          /* (its shadow) */
+    cv_text(12, 12, &FONT_UM, "MAN-MOTH", PED_INK);
+    cv_text(13, 12, &FONT_UM, "MAN-MOTH", PED_INK);
+}
 static void draw_ped_foot(void)                  /* .. and its foot, where the knob strip is */
 {
     static const char *const ST[3] = {"NO COMPUTER OR SOUND CARD", "NO SOUND SENT YET", "WAITING FOR SOUND"};
@@ -4799,27 +4914,28 @@ static void draw_ped_foot(void)                  /* .. and its foot, where the k
     struct plat_fx s;
     char t[48];
     uint32_t h;
-    static uint32_t trip, trip_t;                /* (the glasses turn while something is played, four steps a second) */
+    static uint32_t trip, trip_t;                /* (the pictures move: eight steps a second while something is played, a third of that at rest) */
     int live;
     plat_fx(&s);
     live = s.state >= 3u;
-    if (now - trip_t >= 250u) {
+    if (now - trip_t >= ((en_pedal == 2 ? en_ped_wah > 0.02f : live && fm_maxf(en_fx_level[0], en_fx_level[1]) > 0.02f) ? 125u : 375u)) {
         trip_t = now;
-        if (en_pedal == 2 ? en_ped_wah > 0.02f : live && fm_maxf(en_fx_level[0], en_fx_level[1]) > 0.02f)
-            trip = (trip + 1u) % 12u;
+        trip = (trip + 1u) % 24u;
     }
     h = hash(hash(0x464F4F54u, (uint32_t)en_pedal | s.state << 4 | s.card << 8 | (uint32_t)(hot ? ui.touched + 1 : 0) << 16),
              (uint32_t)K_BG | (uint32_t)K_EIRE << 16);
-    h = hash(h, trip);
+    h = hash(h, en_pedal == EN_MOTH ? trip : trip >> 1);
     if (h == ui.sig[2])
         return;
     ui.sig[2] = h;
     cv_begin(240, KNB_H, K_BG);
     ped_panel(143);
     if (en_pedal == 1)
-        ped_toad(trip);
+        ped_toad(trip >> 1);
+    else if (en_pedal == EN_MOTH)
+        ped_moth(trip);
     else
-        ped_snail(trip);
+        ped_snail(trip >> 1);
     if (hot)
         caps(t, PED_HELP[en_pedal][ui.touched], sizeof t);
     text_c(120, 46, &FONT_XS, hot ? t : live ? "PRESETS: CHANGE PEDAL" : s.card && s.state < 3u ? ST[2] : ST[s.state > 2u ? 2u : s.state],
