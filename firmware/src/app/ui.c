@@ -3550,12 +3550,12 @@ static void ped_lens(int32_t cx, int32_t cy, int32_t turn)
     static const uint16_t C[6] = {RGB(255, 60, 110), RGB(255, 150, 30), RGB(255, 230, 60), RGB(60, 225, 120), RGB(50, 170, 255),
                                   RGB(180, 90, 255)};
     int32_t x, y;
-    ped_disc(cx, cy, 9, K_TEXT);                 /* (the frame) */
-    for (y = -7; y <= 7; y++)
-        for (x = -7; x <= 7; x++) {
+    ped_disc(cx, cy, 10, K_TEXT);                /* (the frame) */
+    for (y = -8; y <= 8; y++)
+        for (x = -8; x <= 8; x++) {
             const int32_t ax = x < 0 ? -x : x, ay = y < 0 ? -y : y, d = x * x + y * y;
-            const int32_t ring = d < 5 ? 0 : d < 22 ? 1 : 2, wedge = ax > ay ? (ay * 2 > ax ? 1 : 0) : (ax * 2 > ay ? 2 : 3);
-            if (d <= 56)
+            const int32_t ring = d < 6 ? 0 : d < 28 ? 1 : 2, wedge = ax > ay ? (ay * 2 > ax ? 1 : 0) : (ax * 2 > ay ? 2 : 3);
+            if (d <= 70)
                 cv_pset(cx + x, cy + y, C[(uint32_t)(ring ? wedge + 2 * ring + turn : turn + 3) % 6u]);
         }
     cv_pset(cx - 4, cy - 4, C_WHITE), cv_pset(cx - 3, cy - 5, C_WHITE), cv_pset(cx - 5, cy - 3, C_WHITE);   /* (a glint) */
@@ -3569,7 +3569,7 @@ static void draw_ped_foot(void)                  /* .. and its foot, where the k
     struct plat_fx s;
     char t[48];
     uint32_t h;
-    int32_t x;
+    int32_t x, i, tx;                            /* (tx: the left lens's middle) */
     static uint32_t trip, trip_t;                /* (the glasses turn while something is played, four steps a second) */
     int live;
     plat_fx(&s);
@@ -3587,19 +3587,39 @@ static void draw_ped_foot(void)                  /* .. and its foot, where the k
     ui.sig[2] = h;
     cv_begin(240, KNB_H, K_BG);
     cv_round(3, -20, 234, 85, 6, PED_BODY);
-    caps(t, PED_NAME[en_pedal], sizeof t);
-    cv_text(14, 6, &FONT_UM, t, K_TEXT);
-    /* the toad, up to its chin in the water */
-    ped_disc(182, 32, 14, toad);
-    ped_lens(172, 17, (int32_t)trip);
-    ped_lens(192, 17, 5 - (int32_t)trip);        /* (the other way round) */
-    cv_rect(180, 15, 5, 2, K_TEXT);              /* (the bridge) */
-    for (x = -8; x <= 8; x++)                    /* a far-off, wobbly smile */
-        cv_rect(182 + x, 31 + (int32_t)(1.6f * fm_sinf((float)x * 0.75f) + 0.5f) - (x < -6 || x > 6), 1, 2, K_BG);
-    cv_rect(158, 37, 46, 10, PED_BODY);
+    /* UNDERTOAD: its last three letters are the toad's face, up to its chin in the water. The O and the D are the
+     * glasses (the D's with its curl); the A is its front legs, webbed feet on the water, its bar the smile */
+    tx = cv_text(26, 6, &FONT_UM, "UNDERT", K_TEXT) + 13;
+    for (i = -14; i <= 14; i++)
+        ped_disc(tx + 18 + i, 24, 12, toad);
+    ped_disc(tx + 18, 26, 14, toad);
+    ped_lens(tx, 18, (int32_t)trip);
+    ped_lens(tx + 36, 18, 5 - (int32_t)trip);     /* (the other way round) */
+    for (i = 0; i <= 12; i++) {                  /* the curl: up from the lens, over to the left, its tip to the right */
+        const float a = (float)i * (1.0f / 12.0f);
+        disc((float)(tx + 36) + 5.0f - 22.0f * a + 16.0f * a * a, 10.0f - 9.0f * a, 1.3f - 0.4f * a, K_TEXT);
+    }
+    for (i = 0; i < 11; i++)                     /* a far-off, wobbly smile */
+        cv_rect(tx + 13 + i, 26 + (int32_t)("01233233210"[i] - '0'), 1, 2, K_BG);
+    cv_rect(tx - 14, 37, 66, 10, PED_BODY);
     for (x = 14; x < 226; x++) {                 /* the wave it sits in */
         const float y = 37.0f + 2.5f * fm_sinf((float)x * 0.21f);
         disc((float)x, y, 1.0f, sea);
+    }
+    for (i = 0; i <= 26; i++) {                  /* the legs, over the wave: the left one thin, the right one thick, as a pen's */
+        const float k = (float)i * (1.0f / 26.0f), w = 3.0f * k + 9.0f * k * k;
+        disc((float)(tx + 18) - w, 9.0f + 26.0f * k, 0.9f, K_TEXT);
+        disc((float)(tx + 18) + w, 9.0f + 26.0f * k, 1.5f, K_TEXT);
+    }
+    for (i = 0; i <= 5; i++) {                   /* three toes a foot */
+        const float k = (float)i;
+        int f;
+        for (f = -1; f <= 1; f += 2) {
+            const float fx = (float)(tx + 18 + 12 * f);
+            disc(fx - k, 35.0f + 0.5f * k, 0.8f, K_TEXT);
+            disc(fx, 35.0f + 0.8f * k, 0.8f, K_TEXT);
+            disc(fx + k, 35.0f + 0.5f * k, 0.8f, K_TEXT);
+        }
     }
     ped_disc(216, 20, 7, mix(PED_BODY, K_TEXT, 6));   /* the lamp: lit while sound arrives */
     ped_disc(216, 20, 5, live ? K_EIRE_O : PED_CAP);
