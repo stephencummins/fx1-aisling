@@ -33,7 +33,13 @@ static const char *const VIEW_NAME[NVIEWS] = {"Aisling", "Drone", "Sequence", "L
                                               "Mix", "Drone sound", "Seq sound", "Lead sound", "Seq2 sound",
                                               "Drone move", "Repeats", "Lead move", "Chords", "Pattern", "Perform", "Key",
                                               "Atmosphere", "Echo", "Atmos sound", "Arc", "Seq move", "Seq2 move",
-                                              "Atmos move", "Lead style", "Journey", "Bar & Just"};
+                                              "Atmos move", "Lead style",
+#ifdef AISLING_FX
+                                              "Pedals",
+#else
+                                              "Journey",
+#endif
+                                              "Bar & Just"};
 #define B_NONE 0xFFu
 static const uint8_t VIEW_BTN[NVIEWS] = {B_HOME, B_ENV, B_ARP, B_LFO, B_SEQ, B_FX, B_GLO, B_NONE, B_NONE, B_NONE, B_NONE,
                                          B_NONE, B_NONE, B_NONE, B_NONE, B_NONE, B_NONE, B_NONE, B_NONE, B_SAVE, B_NONE, B_NONE,
@@ -73,10 +79,11 @@ static const uint8_t PAGE_ORDER[NROUND] = {V_SPACE, V_CHORD, V_BASS, V_SETUP, V_
 #define NO_PAGE 0xFFu
 static const uint8_t PAGE_RUN[NROUND][4] = {
     {V_SPACE, V_ESND, NO_PAGE, NO_PAGE},   {V_CHORD, V_CSND, V_CFM, NO_PAGE},
-    {V_BASS, V_BSND, V_LSTYLE, V_BFM},     {V_SETUP, V_ARC, V_SET, NO_PAGE},
-#ifdef AISLING_FX                                /* (FX-1: no piece, so no Bar and Just page) */
+#ifdef AISLING_FX                                /* (FX-1: no piece, so no Arc, and no Bar and Just page) */
+    {V_BASS, V_BSND, V_LSTYLE, V_BFM},     {V_SETUP, V_SET, NO_PAGE, NO_PAGE},
     {V_DUB, V_KEY, NO_PAGE, NO_PAGE},
 #else
+    {V_BASS, V_BSND, V_LSTYLE, V_BFM},     {V_SETUP, V_ARC, V_SET, NO_PAGE},
     {V_DUB, V_KEY, V_TUNE, NO_PAGE},
 #endif
     {V_NSND, V_NSND2, V_AMOVE, NO_PAGE},
@@ -142,7 +149,7 @@ static const uint16_t VIEW_KNOB[NVIEWS][4] = {
     {P_SCH1, P_SEQ2OCT, P_SEQ2LEN, P_SEQ2},      /* (Sequence 2) */
     {P_ECHO, P_ETIME, P_FEEDBACK, P_REVERB},
 #ifdef AISLING_FX                                /* (no voice to tune: where the sound comes from) */
-    {K_FXIN, P_MIDI, K_LEDS, K_SAVE},
+    {K_FXIN, K_SCR, K_LEDS, K_SAVE},
 #else
     {P_TUNE, P_MIDI, K_LEDS, K_SAVE},
 #endif
@@ -169,7 +176,11 @@ static const uint16_t VIEW_KNOB[NVIEWS][4] = {
     {P_MW4, P_MT4, P_MR4, P_MI4},                /* the Atmosphere's Move (SAVE, a third time) */
     {P_ORN, P_GLIDE, P_VIB, P_LMEM},             /* (AISLING) Lead style (LFO, a third time): how it plays; Memory
                                                   * as on the Arc page */
+#ifdef AISLING_FX
+    {K_JRP, K_NONE, K_NONE, K_NONE},             /* (FX-1: the pedals' list) */
+#else
     {K_JRP, K_JRIN, K_SCR, K_DAY},              /* (1.4) the Journey (GLO, a third time): its pieces; the day */
+#endif
     {P_BAR, P_JUST, K_NONE, K_NONE},            /* (1.11) HOME a third time: the piece's bar, and Just */
 };
 static const char *const KNOB_LABEL[NVIEWS][4] = {
@@ -184,7 +195,7 @@ static const char *const KNOB_LABEL[NVIEWS][4] = {
     {"Chance", "Octave", "Length", "Level"},
     {"Echo", "Echo time", "Feedback", "Reverb"},
 #ifdef AISLING_FX
-    {"Input", "MIDI out", "Lights", "Save"},
+    {"Input", "Screen", "Lights", "Save"},
 #else
     {"Tune", "MIDI out", "Lights", "Save"},
 #endif
@@ -208,7 +219,11 @@ static const char *const KNOB_LABEL[NVIEWS][4] = {
     {"Width", "Time", "Rate", "Intro"},
     {"Width", "Time", "Rate", "Intro"},
     {"Ornament", "Glide", "Vibrato", "Memory"},
+#ifdef AISLING_FX
+    {"Pedal", "", "", ""},
+#else
     {"Piece", "In set", "Screen", "Day"},
+#endif
     {"Bar", "Just", "", ""},
 };
 /* what each knob does, a line: on the rule above the knobs while it's being turned (in capitals; each fits the
@@ -226,7 +241,7 @@ static const char *const KNOB_HELP[NVIEWS][4] = {   /* (BERLIN's, a row a view, 
     {"How likely each note plays", "Its octave (Motion moves it a while)", "Steps: a step short, it drifts", "Its level"},
     {"How much goes into the echo", "The echo's time: 1/8 to a bar", "How long the repeats go on", "How much goes into the plate"},
 #ifdef AISLING_FX
-    {"A computer, or a USB sound card", "Notes and clock out over MIDI", "The keys' and buttons' lights", "A turn saves all eight pieces"},
+    {"A computer, or a USB sound card", "Dark, on black; or light, on white", "The keys' and buttons' lights", "A turn saves the pedals"},
 #else
     {"Fine tuning, in cents", "Notes and clock out over MIDI", "The keys' and buttons' lights", "A turn saves all eight pieces"},
 #endif
@@ -250,7 +265,11 @@ static const char *const KNOB_HELP[NVIEWS][4] = {   /* (BERLIN's, a row a view, 
     {"How far its filter wanders", "How long one move takes", "How often a new move starts", "Bars its filter takes to open"},
     {"How far its filter wanders", "How long one move takes", "How often a new move starts", "Bars its filter takes to open"},
     {"Cuts, rolls, slides: how often", "How long it slides, note to note", "How deep the late vibrato", "How much the Lead keeps its ideas"},
+#ifdef AISLING_FX
+    {"Which pedal you play through", "", "", ""},
+#else
     {"Which piece: the journey's list", "The journey plays it, or passes", "Dark, on black; or light, on white", "Dawn to night: light and weather"},
+#endif
     {"4/4, or nine: slip jig, aksak", "Notes in tune with the drone", "", ""},
 };
 #ifdef AISLING_FX
@@ -260,13 +279,29 @@ static uint8_t fx_card_wait;
 static uint32_t fx_card_t;
 /* a pedal's knobs in place of HOME's while it is in use */
 #define NPED EN_NPED
-static const char *const PED_NAME[NPED] = {"FX-1", "Undertoad", "Snail"};
+static const char *const PED_NAME[NPED] = {"FX-1", "Undertoad", "Snailmale"};
 static const char *const PED_LABEL[NPED][4] = {{0}, {"Sink", "Decay", "Wah", "Dry"}, {"Hold", "Fade", "Tone", "Dry"}};
 static const char *const PED_HELP[NPED][4] = {{0},
     {"How far the tail sinks: 100, an octave", "How long the tail rings",
      "Left rocks slowly, right by the pluck", "The sound itself; 0 is all wet"},
     {"How loud the held chord is", "How long it lasts; 100, for ever",
-     "Left darker, right thin and bright", "The sound itself; 0, the drone alone"}};
+     "Left dark, right bright", "The sound itself; 0, the drone alone"}};
+/* its own colours, by night and by day alike: soft ones on a light panel, 0xRRGGBB, shaded and dithered to the screen's
+ * 565 so a gradient has no bands */
+static const struct {
+    uint32_t top, bot;
+    uint16_t ink, hot, lit, off, edge, well, wel2, in, in2;
+} PED_SKIN[NPED] = {
+    {0},
+    {0xDFF6E7, 0x9CCFBF, RGB(14, 44, 40), RGB(190, 50, 36), RGB(20, 116, 90), RGB(126, 176, 160), RGB(246, 255, 249),
+     RGB(116, 168, 152), RGB(138, 188, 172), RGB(34, 146, 112), RGB(232, 116, 78)},
+    {0xFFF2E4, 0xECB3AE, RGB(60, 22, 58), RGB(196, 44, 50), RGB(146, 52, 124), RGB(208, 156, 162), RGB(255, 252, 247),
+     RGB(200, 144, 150), RGB(216, 164, 168), RGB(208, 96, 74), RGB(136, 78, 180)},
+};
+#define PED_S PED_SKIN[en_pedal]
+static const char *const PED_NO[8] = {"1", "2", "3", "4", "5", "6", "7", "8"};
+_Static_assert(NPED - 1 <= 8, "a number a pedal");
+static uint16_t ped_rgb(uint32_t c) { return RGB(c >> 16 & 255u, c >> 8 & 255u, c & 255u); }
 static int view_knob(int v, int i) { return v == V_DUB && en_pedal ? K_PED0 + i : VIEW_KNOB[v][i]; }
 static const char *knob_label(int v, int i) { return v == V_DUB && en_pedal ? PED_LABEL[en_pedal][i] : KNOB_LABEL[v][i]; }
 static const char *knob_help(int v, int i) { return v == V_DUB && en_pedal ? PED_HELP[en_pedal][i] : KNOB_HELP[v][i]; }
@@ -597,6 +632,9 @@ static void walk_written(int i, int *r, int *q, int *x)   /* a walk slot's chord
 {
     en_walk_chord(proj.pool, proj.par[P_ROOT], (proj.par[P_CR0 + i] - 1) % scale_steps(), r, q, x);
 }
+#ifdef AISLING_FX
+static void ped_pick(int p);
+#endif
 static void knob_set(int k, int v);
 static void oct_home_take(void);
 static void slot_write(int i)                    /* a walk slot about to be edited: written as it sounds */
@@ -653,7 +691,11 @@ static int knob_get(int k)
     if (k == K_DAY)
         return ui.day;
     if (k == K_JRP)
+#ifdef AISLING_FX
+        return en_pedal ? en_pedal - 1 : 0;
+#else
         return ui.jr_cur;
+#endif
     if (k == K_JRIN)
         return !(ui.jr_out >> ui.jr_cur & 1u);
 #ifdef AISLING_FX
@@ -688,6 +730,10 @@ static void knob_range(int k, int *lo, int *hi)
         }
         if (k == K_FXIN) {
             *hi = 1;
+            return;
+        }
+        if (k == K_JRP) {
+            *hi = NPED - 2;
             return;
         }
         if (k == K_SCR) {                        /* (FX-1: no piece to follow, so no Auto) */
@@ -730,7 +776,7 @@ static void knob_text(int k, char *b)
         *b = 0;
     } else if (k == K_JRP || k == K_JRIN || k == K_DAY || k == K_SCR) {
 #ifdef AISLING_FX
-        const char *n = k == K_SCR ? (v ? "Light" : "Dark") : k == K_DAY ? DAY_NAME[v] : k == K_JRP ? piece_name(v) : v ? "In" : "Out";
+        const char *n = k == K_SCR ? (v ? "Light" : "Dark") : k == K_DAY ? DAY_NAME[v] : k == K_JRP ? PED_NO[v] : v ? "In" : "Out";
 #else
         const char *n = k == K_SCR ? (v == 2 ? "Light" : v ? "Dark" : "Auto") : k == K_DAY ? DAY_NAME[v] : k == K_JRP ? piece_name(v) : v ? "In" : "Out";
 #endif
@@ -844,7 +890,11 @@ static void knob_set(int k, int v)
         dy_set(v);
         return;
     } else if (k == K_JRP) {
+#ifdef AISLING_FX
+        ped_pick(v + 1);
+#else
         ui.jr_cur = (uint8_t)v;
+#endif
         return;
     } else if (k == K_JRIN) {                    /* (not saved, as the stay. The last one in stays in) */
         const uint8_t o = v ? ui.jr_out & (uint8_t)~(1u << ui.jr_cur) : ui.jr_out | (uint8_t)(1u << ui.jr_cur);
@@ -1456,9 +1506,16 @@ static void set_view(int v)
     ui.touched = -1;
 }
 
+#ifdef AISLING_FX
+#define FX_BTNS (1u << B_HOME | 1u << B_GLO)
+#endif
 static void button(int b)
 {
     int v;
+#ifdef AISLING_FX
+    if (!(FX_BTNS >> b & 1u))
+        return;                                  /* (SAVE tapped: nothing) */
+#endif
     if (ui.perf && b == B_SAVE) {                /* (1.3) SAVE tapped in PERFORM: the Lead's FORGET, PERFORM kept
                                                   * (held, it still saves; the Noise page: from any other page) */
         lead_forget();
@@ -1487,14 +1544,17 @@ static void button(int b)
     }
     if (b == B_GLO && (ui.view == V_SETUP || ui.view == V_ARC || ui.view == V_SET)) {   /* GLO again: the Arc (how
                                                   * the piece builds); again: (1.4) the journey's Set list; again: back */
+#ifdef AISLING_FX
+        set_view(ui.view == V_SETUP ? V_SET : V_SETUP);   /* (FX-1: the pedals' list; again: back) */
+#else
         if (ui.view == V_ARC)
             ui.jr_cur = (uint8_t)proj.piece;     /* (it opens on the piece playing) */
         set_view(ui.view == V_SETUP ? V_ARC : ui.view == V_ARC ? V_SET : V_SETUP);
+#endif
         return;
     }
 #ifdef AISLING_FX
-    if (b == B_HOME && ui.view == V_DUB) {       /* (FX-1: HOME again, the second page; again: back) */
-        set_view(V_KEY);
+    if (b == B_HOME && ui.view == V_DUB) {       /* (FX-1: HOME is the pedal, and only that) */
         return;
     }
 #else
@@ -2303,6 +2363,16 @@ static void input(void)
     uint32_t btn = plat_buttons() | link_v_btn, keys = plat_keys() | link_v_keys, ch, i;
     int32_t e;
     const int view_was = ui.view;
+#ifdef AISLING_FX                                /* (FX-1: a box of pedals: HOME, GLO, SAVE held, and the white keys; the
+                                                  * rest, AISLING's, do nothing) */
+    btn &= FX_BTNS | 1u << B_SAVE;
+    {
+        uint32_t w = 0;
+        for (i = 0; i < 16; i++)
+            w |= 1u << STEP_KEY[i];
+        keys &= w;
+    }
+#endif
     ch = btn ^ ui.btn;
     ui.btn = btn;
     for (i = 0; i < NB; i++) {
@@ -2326,7 +2396,11 @@ static void input(void)
             do_save();                           /* SAVE or GLO held and let go: saved (GLO held on: the reset, below,
                                                   * unsaved) */
             if (!ui.dirty)
+#ifdef AISLING_FX
+                card_show("SAVED", "every pedal, and the settings", K_ACC, 0);
+#else
                 card_show("SAVED", "all eight pieces", K_ACC, 0);
+#endif
         } else if (i == B_SEL && !(ui.btn_used & m) && plat_ms() - ui.down_t[B_SEL] >= NUDGE_HOLD) {
             lock_toggle();                       /* (SEL held: Lock; a tap, PERFORM) */
         } else if (!(ui.btn_used & m) && i != B_PLAY) {
@@ -2353,6 +2427,7 @@ static void input(void)
             nudge((int)i, NUDGE_SHAKE);
         }
     }
+#ifndef AISLING_FX
     {   /* (1.3.0) HOME held on (1.5 s, nothing turned meanwhile): a shake of everything that shakes,
          * the chord, the pings, the bass, the drums and the noise, at once; again and again, till something sounds */
         static uint8_t home_shaken;
@@ -2374,6 +2449,7 @@ static void input(void)
             card_show("SHAKE ALL", "every layer, and the space", K_FROST, 1);
         }
     }
+#endif
     if ((btn >> B_EDIT & 1u) && !edit_new && plat_ms() - ui.down_t[B_EDIT] >= SHAKE_HOLD &&
         (int32_t)(ui.turn_t - ui.down_t[B_EDIT]) <= 0) {   /* EDIT held on: a new progression, the walk's chords
                                                   * all walked again (yours, the gaps and the one playing kept) */
@@ -2445,12 +2521,17 @@ static void input(void)
     midi_in();
     if ((e = plat_enc(EN_SELECT)) != 0) {        /* (the user, 2026-10-28) a layer's pages: its level; HOME: Energy;
                                                   * elsewhere nothing (no pages, no tempo: one knob, one job) */
+#ifdef AISLING_FX
+        if (ui.view == V_SET)                    /* (FX-1: the list: the pedal) */
+            knob_set(K_JRP, ((en_pedal - 1 + (int)(e % (NPED - 1))) + NPED - 1) % (NPED - 1));
+#else
         if (oct_layer(ui.view) >= 0)
             level_turn(oct_layer(ui.view), e);
         else if (ui.view == V_DUB)               /* (HOME: Energy, the user's: to play the keys and push it at once) */
             energy_turn(e);
         else if (ui.view == V_SETUP || ui.view == V_SET)   /* (1.4) Setup and the Set list: the journey's stay */
             jr_turn((int)e);
+#endif
         ui.turn_t = plat_ms();
     }
     if ((e = plat_enc(EN_ALGO)) != 0) {         /* a layer's page: its voice; the Chords page: the walk */
@@ -2470,8 +2551,10 @@ static void input(void)
             }
         } else if (ui.view == V_SETUP) {         /* (1.1) Setup: the sleep timer */
             sleep_turn((int)e);
+#ifndef AISLING_FX
         } else if (ui.view == V_DUB) {           /* (1.2) HOME: Evolve's timing */
             evolve_turn((int)e);
+#endif
         } else if (vp >= 0) {
             set_voice(vp, proj.par[vp] + (int)e);   /* (every detent: a quick turn comes as several at once) */
         }                                        /* (elsewhere: nothing; the scope and the spectrum are gone) */
@@ -2920,8 +3003,8 @@ static void draw_header(void)
         {
             const char *nm = en_pedal ? PED_NAME[en_pedal] : "AISLING FX-1";
             w = text_w(&FONT_B, nm) + 12;
-            cv_round(4, 4, w, 20, 6, en_pedal == 1 ? RGB(200, 232, 218) : en_pedal ? RGB(250, 216, 206) : K_TEXT);   /* (a pedal: its panel's colours) */
-            cv_text(10, 6, &FONT_B, nm, en_pedal == 1 ? RGB(38, 72, 66) : en_pedal ? RGB(92, 54, 88) : K_BG);
+            cv_round(4, 4, w, 20, 6, en_pedal ? ped_rgb(PED_S.bot) : K_TEXT);   /* (a pedal: its panel's colours) */
+            cv_text(10, 6, &FONT_B, nm, en_pedal ? PED_S.ink : K_BG);
         }
 #else
         w = text_w(&FONT_B, piece_name(proj.piece)) + 12;   /* the piece, in a coral tag */
@@ -4147,6 +4230,28 @@ static void draw_slots(void)
         }
     }
 }
+#ifdef AISLING_FX
+/* the pedals, one under another (two across past four), each in its panel's colours; the one in use lit and ringed */
+static void draw_pedlist(void)
+{
+    const int n = NPED - 1, two = n > 4;
+    int i;
+    text_c(120, -1, &FONT_XS, "THE PEDALS: PRESETS, OR THE WHITE KEYS", K_DIM);
+    for (i = 0; i < n; i++) {
+        const int32_t w = two ? 112 : 228, x = two ? 6 + (i & 1) * 116 : 6, y = 18 + (two ? i >> 1 : i) * 31;
+        const int now = i + 1 == en_pedal;
+        const uint16_t bg = ped_rgb(PED_SKIN[i + 1].bot), ink = PED_SKIN[i + 1].ink;
+        const char d[2] = {(char)('1' + i), 0};
+        if (now)
+            cv_round(x - 2, y - 2, w + 4, 31, 7, K_ACC);
+        cv_round(x, y, w, 27, 5, now ? bg : K_PANEL);
+        cv_text(x + 8, y + 8, &FONT_XS, d, now ? ink : K_DIM);
+        cv_text(x + 22, y + 5, two ? &FONT_S : &FONT_B, PED_NAME[i + 1], now ? ink : bg);
+        if (now && !two)
+            cv_text(x + w - 10 - text_w(&FONT_XS, "ON"), y + 8, &FONT_XS, "ON", ink);
+    }
+}
+#else
 /* (1.4) the Set list page: the eight pieces, two across. In: lit; out: dim, and marked OUT; the one playing in the
  * Drone's colour; the one the knobs are on ringed. The head: the stay (SELECT's, here as on Setup) */
 static void draw_setlist(void)
@@ -4175,6 +4280,7 @@ static void draw_setlist(void)
             cv_text(x + 108 - text_w(&FONT_XS, "OUT"), y + 5, &FONT_XS, "OUT", now ? K_BG : K_DIM);
     }
 }
+#endif
 
 /* the level ring (SELECT on a layer's page): over the middle, the layer's level as a big knob in its colour, the
  * number inside, its name under; the arc glides to the level, a step a brief brightening; muted, grey; it fades out
@@ -4344,7 +4450,7 @@ static void draw_fx(uint32_t now)
 {
     static const char *const ST[4] = {"NO COMPUTER", "NOTHING SENT YET", "OPEN, NO PACKETS", "PLAYING"};
     static const char *const HINT[4] = {"PLUG THE USB-C SOCKET INTO A COMPUTER", "PICK AISLING FX-1 AS ITS OUTPUT AND PLAY",
-                                        "THE COMPUTER OPENED THE STREAM", "SEL: PERFORM, THE KEYS' EFFECTS"};
+                                        "THE COMPUTER OPENED THE STREAM", "HOME: THE PEDAL. GLO: ALL THE PEDALS"};
     static const char *const CST[5] = {"", "NO SOUND CARD YET", "NOT A SOUND CARD", "TOO SLOW A DEVICE", "WAITING FOR SOUND"};
     static const char *const CHINT[5] = {"", "IT NEEDS POWER FROM A CHARGING SPLITTER", "NO INPUT ON IT THAT THIS CAN USE",
                                          "THIS IS NOT A SOUND CARD", "THE CARD IS FOUND, NO PACKETS YET"};
@@ -4407,19 +4513,6 @@ static void draw_fx(uint32_t now)
  * knobs are, each with its marks lit up to its level; under them the level in and the wah's treadle, moving; then the
  * pedal's name, its picture and its lamp */
 #define PED_FACE (en_pedal && ui.view == V_DUB && !ui.perf)
-/* its own colours, by night and by day alike: soft ones on a light panel, 0xRRGGBB, shaded and dithered to the screen's
- * 565 so a gradient has no bands */
-static const struct {
-    uint32_t top, bot;
-    uint16_t ink, hot, lit, off, edge, well, wel2, in, in2;
-} PED_SKIN[NPED] = {
-    {0},
-    {0xDDF3E4, 0xB4DCD0, RGB(38, 72, 66), RGB(196, 78, 62), RGB(66, 152, 126), RGB(158, 200, 186), RGB(240, 252, 244),
-     RGB(150, 194, 180), RGB(168, 208, 195), RGB(98, 184, 152), RGB(244, 160, 128)},
-    {0xFFF0E2, 0xF2CBC4, RGB(92, 54, 88), RGB(206, 74, 74), RGB(176, 96, 156), RGB(226, 190, 192), RGB(255, 250, 244),
-     RGB(222, 180, 182), RGB(234, 196, 196), RGB(228, 142, 122), RGB(172, 124, 206)},
-};
-#define PED_S PED_SKIN[en_pedal]
 #define PED_INK PED_S.ink
 #define PED_HOT PED_S.hot                        /* the knob being turned */
 #define PED_LIT PED_S.lit
@@ -4627,42 +4720,76 @@ static void ped_toad(uint32_t trip)              /* Undertoad's name and picture
         }
     }
 }
-static void ped_snail(uint32_t trip)             /* Snail's: the word rides on its back, its long foot under all five
-                                                  * letters; the shell winds round while it carries something */
+static void ped_snail(uint32_t trip)             /* Snailmale's: he and his name on one long skateboard, in shades and
+                                                  * headphones; shell and wheels turn while he carries something */
 {
-    const uint16_t skin = RGB(250, 206, 168), edge = RGB(168, 108, 116);
-    const int32_t sx = 166, sy = 23;
+    const uint16_t skin = RGB(250, 206, 168), edge = RGB(150, 92, 108), can = RGB(132, 214, 196), dark = RGB(62, 118, 122);
+    const int32_t sx = 172, sy = 19, hx = 211, hy = 25;
+    const float roll = (float)trip * (FM_TWO_PI / 12.0f);
     int32_t i, k;
-    ped_glow(118, 43, 112.0f, 7.0f, PED_INK, 0.35f);                         /* (its shadow) */
-    for (k = 1; k >= 0; k--) {                   /* the foot, an edge round it first: a thin tail, thicker to the neck */
+    ped_glow(120, 47, 112.0f, 5.0f, PED_INK, 0.4f);                          /* (the board's shadow) */
+    for (k = 1; k >= 0; k--) {                   /* the snail, an edge round him first: tail, neck, head, two stalks */
         const uint16_t c = k ? edge : skin;
-        for (i = 10; i <= 212; i++) {
-            const float u = (float)(i - 10) * (1.0f / 202.0f), h = 1.2f + 4.3f * fm_minf(u * 1.6f, 1.0f);
-            disc((float)i, 41.5f - h * 0.6f, h + (k ? 1.0f : 0.0f), c);
+        const float e = k ? 1.0f : 0.0f;
+        for (i = 148; i <= 208; i++)
+            disc((float)i, 34.5f - 0.04f * (float)(i - 148), 1.2f + 2.6f * fm_minf((float)(i - 148) * 0.04f, 1.0f) + e, c);
+        for (i = 0; i <= 8; i++)
+            disc(203.0f + (float)i, 32.0f - 0.8f * (float)i, 5.0f + e, c);
+        for (i = 0; i <= 12; i++) {
+            disc(207.0f - 0.45f * (float)i, 16.0f - (float)i, 1.3f + e, c);
+            disc(215.0f + 0.45f * (float)i, 16.0f - (float)i, 1.3f + e, c);
         }
-        for (i = 0; i <= 14; i++)                /* the neck, up to the head */
-            disc(207.0f + 0.5f * (float)i, 38.0f - 1.0f * (float)i, 6.2f + (k ? 1.0f : 0.0f), c);
-        for (i = 0; i <= 12; i++) {              /* two eyes on stalks */
-            disc(211.0f - 0.25f * (float)i, 21.0f - (float)i, 1.0f + (k ? 0.9f : 0.0f), c);
-            disc(217.0f + 0.35f * (float)i, 21.0f - (float)i, 1.0f + (k ? 0.9f : 0.0f), c);
+        disc(201.6f, 4.0f, 2.8f + e, c);
+        disc(220.4f, 4.0f, 2.8f + e, c);
+    }
+    for (k = 1; k >= 0; k--)                     /* the headphones' band, over the top of his head */
+        for (i = 0; i <= 32; i++) {
+            const float a = FM_TWO_PI * 0.5f * (float)i / 32.0f;
+            disc((float)hx + 12.5f * fm_cosf(a), (float)hy - 13.0f * fm_sinf(a), k ? 2.3f : 1.3f, k ? dark : can);
         }
+    ped_ball(hx, hy, 11, 10, 0x965C6C, 0x965C6C);
+    ped_ball(hx, hy, 10, 9, 0xFFE2C4, 0xF2B898);
+    for (k = 0; k < 2; k++) {                    /* .. and its cups */
+        const int32_t x = k ? hx + 12 : hx - 12;
+        ped_ball(x, hy, 4, 6, 0x3E767A, 0x3E767A);
+        ped_ball(x, hy, 3, 5, 0xC8F6E6, 0x6CC0B0);
     }
-    ped_ball(208, 9, 4, 4, 0xFFFFFF, 0xE8D4E8);
-    ped_ball(221, 9, 4, 4, 0xFFFFFF, 0xE8D4E8);
-    disc(209.0f, 9.5f, 1.6f, PED_INK);
-    disc(222.0f, 9.5f, 1.6f, PED_INK);
-    ped_glow(212, 29, 5.0f, 3.5f, RGB(255, 132, 132), 0.8f);                 /* (blushing) */
-    for (i = 0; i < 7; i++)                      /* a small smile */
-        cv_rect(214 + i, 27 + (int32_t)("1222210"[i] - '0'), 1, 1, PED_INK);
-    ped_ball(sx, sy, 24, 23, 0x9C6690, 0x7C4C7C);                            /* the shell: its edge, then the ball */
-    ped_ball(sx, sy, 23, 22, 0xFFD9E2, 0xB98AD8);
-    for (i = 6; i < 128; i++) {                  /* its winding, drawn out from the middle */
-        const float a = (float)i * 0.13f, r = 1.28f * a, th = a + (float)trip * (FM_TWO_PI / 12.0f);
-        disc((float)sx + r * fm_cosf(th), (float)sy + 0.95f * r * fm_sinf(th), 1.2f, RGB(142, 92, 156));
+    ped_glow(hx - 6, hy + 4, 4.0f, 3.0f, RGB(255, 132, 132), 0.8f);
+    ped_glow(hx + 6, hy + 4, 4.0f, 3.0f, RGB(255, 132, 132), 0.8f);
+    for (i = 0; i < 9; i++)                      /* a lopsided grin */
+        cv_rect(hx - 4 + i, hy + 2 + (int32_t)("233333210"[i] - '0'), 1, 2, PED_INK);
+    cv_rect(hx - 10, 18, 21, 2, PED_INK);        /* the shades: a bar, two lenses, a slanting shine */
+    for (k = 0; k < 2; k++) {
+        const int32_t x = k ? hx + 1 : hx - 9;
+        cv_round(x, 18, 9, 8, 3, PED_INK);
+        cv_rect(x, 18, 9, 3, PED_INK);
+        for (i = 0; i < 4; i++)
+            cv_rect(x + 4 - i, 20 + i, 2, 1, RGB(214, 160, 238));
     }
-    ped_glow(sx - 8, sy - 10, 9.0f, 6.0f, C_WHITE, 0.7f);
-    cv_text(26, 7, &FONT_UL, "SNAIL", RGB(226, 176, 180));
-    cv_text(24, 4, &FONT_UL, "SNAIL", PED_INK);
+    ped_ball(sx, sy, 18, 17, 0x9C6690, 0x7C4C7C);                            /* the shell: its edge, then the ball */
+    ped_ball(sx, sy, 17, 16, 0xFFD9E2, 0xB98AD8);
+    for (i = 6; i < 104; i++) {                  /* its winding, drawn out from the middle */
+        const float a = (float)i * 0.13f, r = 1.16f * a, th = a + roll;
+        disc((float)sx + r * fm_cosf(th), (float)sy + 0.95f * r * fm_sinf(th), 1.1f, RGB(142, 92, 156));
+    }
+    ped_glow(sx - 6, sy - 8, 7.0f, 5.0f, C_WHITE, 0.7f);
+    for (i = 6; i <= 234; i++) {                 /* the board: long and level, kicked up at both ends */
+        const float u = i < 20 ? (float)(20 - i) : i > 220 ? (float)(i - 220) : 0.0f, y = 39.0f - 0.03f * u * u;
+        disc((float)i, y, 2.6f, PED_INK);
+    }
+    for (i = 7; i <= 233; i++) {
+        const float u = i < 20 ? (float)(20 - i) : i > 220 ? (float)(i - 220) : 0.0f, y = 39.0f - 0.03f * u * u;
+        disc((float)i, y + 0.4f, 1.1f, RGB(255, 190, 112));
+    }
+    for (k = 0; k < 4; k++) {                    /* four wheels, a spot on each to see them go round */
+        const int32_t x = k < 2 ? 22 + 11 * k : 207 + 11 * (k - 2);
+        ped_ball(x, 45, 4, 4, 0x5A3A5E, 0x5A3A5E);
+        ped_ball(x, 45, 3, 3, 0xD6FFF0, 0x7CCDBB);
+        disc((float)x + 1.6f * fm_cosf(roll), 45.0f + 1.6f * fm_sinf(roll), 0.8f, PED_INK);
+    }
+    cv_text(12, 14, &FONT_UM, "SNAILMALE", RGB(226, 176, 180));              /* (its shadow) */
+    cv_text(10, 12, &FONT_UM, "SNAILMALE", PED_INK);
+    cv_text(11, 12, &FONT_UM, "SNAILMALE", PED_INK);                         /* (twice: bolder) */
 }
 static void draw_ped_foot(void)                  /* .. and its foot, where the knob strip is */
 {
@@ -4752,7 +4879,13 @@ static void draw_main(void)
 #ifdef AISLING_FX                                /* every other page: the sound coming in */
     if (PED_FACE)                                /* (a pedal in use: its own face) */
         draw_ped(now);
-    else {
+    else if (ui.view == V_SET) {                 /* (GLO again: the pedals' list) */
+        ui.sig[1] = 0;
+        cv_begin(240, MAIN_H, K_BG);
+        draw_pedlist();
+        draw_flash(now);
+        cv_blit(0, MAIN_Y);
+    } else {
         ui.sig[1] = 0;                           /* (drawn each time; the face, whole when it comes back) */
         draw_fx(now);
     }
@@ -4823,6 +4956,7 @@ static void draw_main(void)
         }
         return;
     }
+#ifndef AISLING_FX
     if (ui.view == V_SET) {                      /* (1.4) the Set list page */
         h = hash(hash(0x5345544Cu, ui.jr_out | (uint32_t)ui.jr_cur << 8 | (uint32_t)jr.stay << 12 | (uint32_t)proj.piece << 16),
                  (uint32_t)flash_on(now));
@@ -4835,6 +4969,7 @@ static void draw_main(void)
         }
         return;
     }
+#endif
     for (i = 0; i < EN_NPAD; i++)
         h = hash(h, en_chord[i]);
     for (i = 0; i < 6; i++)
@@ -5039,8 +5174,10 @@ static void draw_knobs(void)
         } else if (ui.view == V_SETUP) {         /* (1.1) Setup: the sleep timer (ALGORITHM's), at the rule's start */
             x0 = cv_text(6, -1, &FONT_XS, "SLEEP", K_DIM) + 4;
             x0 = cv_text(x0, -1, &FONT_XS, SLEEP_NAME[sl.set], sl.set ? K_ACC : K_DIM) + 7;
+#ifndef AISLING_FX
             x0 = cv_text(x0, -1, &FONT_XS, "JOURNEY", K_DIM) + 4;   /* (1.4) and the journey's stay (SELECT's) */
             x0 = cv_text(x0, -1, &FONT_XS, JR_NAME[jr.stay], jr.stay ? K_ACC : K_DIM) + 5;
+#endif
         }
 #ifndef AISLING_FX                               /* (FX-1: nothing evolves) */
         else if (ui.view == V_DUB && evb()) {  /* (1.2) HOME: Evolve's timing, when it's set (ALGORITHM's); dim while
@@ -5165,7 +5302,9 @@ static void leds(void)
     } else if (proj.leds) {                      /* (BERLIN) the white key of the note the Lead sounds */
         const int d = en_lead_deg;
         (void)ap;
+#ifndef AISLING_FX
         int bk;
+#endif
 #ifdef AISLING_FX
         (void)d;
         k |= 1u << STEP_KEY[en_pedal - 1];       /* (the pedal in use; Snail's two, while they have something to do) */
@@ -5175,10 +5314,12 @@ static void leds(void)
         if (d >= 0 && d < 16)
             k |= 1u << STEP_KEY[d];
 #endif
+#ifndef AISLING_FX
         for (bk = 0; bk < NBLACK; bk++)          /* (the user: the black keys lit, the effects apart from the Lead's
                                                   * white keys; one dark while its effect is held, as PERFORM's moves) */
             if (!(BLACK_DO[bk] >= 100 ? ui.mv & (BLACK_DO[bk] - 100) : ui.bfx >> BLACK_DO[bk] & 1u))
                 k |= 1u << BLACK_KEY[bk];
+#endif
     }
     if (ui.btn >> B_HOME & 1u) {                 /* (0.5) HOME held: what OCT- and OCT+ can do now */
         if (ud.un)
@@ -5193,6 +5334,9 @@ static void leds(void)
                 b |= 1u << (v > ui.oct_home[l] ? B_OCTUP : B_OCTDN);
         }
     }
+#ifdef AISLING_FX
+    b &= FX_BTNS;                                /* (FX-1: only what does something) */
+#endif
     plat_glow(proj.leds == 1);
     link_lit_b = b, link_lit_k = k;
     plat_leds(b, k);
@@ -5328,8 +5472,10 @@ static void sp_page(int all)
     if (ui.view == V_SETUP) {                    /* (1.1) the sleep timer */
         sp_cat(", ");
         sp_cat(SLEEP_SAID[sl.set]);
+#ifndef AISLING_FX
         sp_cat(", ");
         sp_cat(JR_SAID[jr.stay]);
+#endif
     }
     if (ui.view == V_DUB && evb()) {             /* (1.2) Evolve's timing */
         sp_cat(", ");
@@ -5343,8 +5489,14 @@ static void sp_page(int all)
     }
     if (!all)
         return;
+#ifdef AISLING_FX
+    sp_cat(". Pedal ");
+    sp_cat(PED_NAME[en_pedal]);
+    return;                                      /* (no key, no tempo) */
+#else
     sp_cat(". Piece ");
     sp_cat(piece_name(proj.piece));
+#endif
     sp_cat(", ");
     sp_cat(EN_NOTE_NAME[proj.par[P_ROOT]]);
     sp_cat(" ");
@@ -5571,7 +5723,11 @@ static void speak_dump(void)
                 else if (k == K_DAY)
                     ui.day = (uint8_t)(x == hi ? 0 : x);   /* (left off) */
                 else if (k == K_JRP)
+#ifdef AISLING_FX
+                    en_pedal = x + 1;
+#else
                     ui.jr_cur = (uint8_t)x;
+#endif
                 else if (k == K_JRIN)
                     ui.jr_out = (uint8_t)(x ? 0 : 1u << ui.jr_cur);
                 else if (k == K_CQ || k == K_CX)
@@ -5700,6 +5856,12 @@ void ui_init(void)
     lcd_fill(0, 0, 240, 240, K_BG);
     if (!en_playing)
         en_play(1);                              /* it plays from the start */
+#ifdef AISLING_FX
+    if (proj.par[P_MIDI]) {                      /* (FX-1: the piece underneath sends no notes and no clock) */
+        proj.par[P_MIDI] = 0;
+        en_set(P_MIDI, 0);
+    }
+#endif
     sp_tp.playing = 1;
     sp_tp.play_t = plat_ms();
 }
@@ -6011,7 +6173,11 @@ static int quilt_tick(void)
     if (in.state != 3u)
         ui.act_t = now;                          /* (and 20 s from when it starts) */
 #endif
+#ifdef AISLING_FX                                /* (FX-1: never over a pedal: its levels stay in sight) */
+    const int up = !en_pedal && quilt_ok && ui.view == V_DUB && !ui.perf && !ui.btn && !ui.keys && !grid_up() && !pflash_up() &&
+#else
     const int up = quilt_ok && ui.view == V_DUB && !ui.perf && !ui.btn && !ui.keys && !grid_up() && !pflash_up() &&
+#endif
                    !card_on(now) && !in_session(now) && now - later(ui.act_t, ui.turn_t) >= QUILT_IDLE;
     if (!up) {
         if (quilt_on) {                          /* gone: everything drawn again */

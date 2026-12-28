@@ -1,0 +1,62 @@
+# (AISLING FX-1) only a box of pedals: HOME the pedal, GLO the settings, GLO again the pedals' list; AISLING's other
+# buttons and the black keys do nothing.
+wait 1500
+expect view 0
+tap HOME
+wait 300
+expect view 0
+tap ENV
+wait 300
+expect view 0
+tap ARP
+wait 300
+expect view 0
+tap LFO
+wait 300
+expect view 0
+tap SEQ
+wait 300
+expect view 0
+tap FX
+wait 300
+expect view 0
+tap SAVE
+wait 300
+expect view 0
+tap EDIT
+wait 300
+expect view 0
+tap SEL
+wait 300
+expect view 0
+tap REC
+wait 300
+expect view 0
+tap PLAY
+wait 300
+expect view 0
+expect playing 1
+expect frozen 0
+expect pedal 1
+expect dirty 0
+tap GLO
+wait 300
+expect view 6
+shot setup.png
+expect helpfit 0
+tap GLO
+wait 1500
+expect view 27
+shot list.png
+spin K1 1
+wait 300
+expect pedal 2
+spin K1 -1
+wait 300
+expect pedal 1
+tap GLO
+wait 300
+expect view 6
+tap HOME
+wait 300
+expect view 0

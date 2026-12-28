@@ -18,13 +18,6 @@ wait 300
 spin K3 200
 wait 1000
 shot pluck.png
-tap SEL
-wait 300
-expect view 17
-shot perform.png
-tap SEL
-wait 1500
-shot back.png
 spin PRESET 1
 wait 2500
 expect pedal 2
