@@ -243,13 +243,14 @@ extern int32_t *en_usb_out;
 extern const int16_t *en_fx_in;
 extern int en_fx_dry;                            /* how much of it goes straight to the output, 0 .. 100 (100 at start);
                                                   * the echo and the plate are fed whatever this says, so 0 is all wet */
-#define EN_NPED 8                                /* (none, Undertoad, Snail, Man-Moth, Pygmalion, Newtral, L-ion, Mogpie) */
+#define EN_NPED 9                                /* (none, Undertoad, Snail, Man-Moth, Pygmalion, Newtral, L-ion, Mogpie, Satir) */
 #define EN_MOTH 3
 #define EN_MOTHS 7                               /* (his Types) */
 #define EN_PYG 4
 #define EN_NEWT 5
 #define EN_LION 6
 #define EN_MOG 7
+#define EN_SAT 8
 #define EN_MOGS 4                                /* (his Tricks) */
 #define EN_LIONS 4                               /* (his Voices) */
 #define EN_PED_TYPES(p) ((p) == EN_MOTH ? EN_MOTHS : (p) == EN_LION ? EN_LIONS : (p) == EN_MOG ? EN_MOGS : 0)   /* a first knob that is a choice: of how many */
@@ -257,12 +258,12 @@ extern int en_fx_dry;                            /* how much of it goes straight
 #define EN_PED_LO(p, i) (EN_PED_MID(p, i) ? -50 : 0)       /* a knob's ends: Man-Moth's first is its Type, */
 #define EN_PED_HI(p, i) (EN_PED_TYPES(p) && !(i) ? EN_PED_TYPES(p) - 1 : EN_PED_MID(p, i) ? 50 : 100)   /* .. its third, and Newtral's, go from nothing up */
 extern const int8_t EN_PED_DEF[EN_NPED][4];      /* the pedals' knobs as they come */
-extern int en_pedal;                             /* the pedal in use: 0 none (the piece's echo and plate), 1 Undertoad, 2 Snail, 3 Man-Moth, 4 Pygmalion, 5 Newtral, 6 L-ion, 7 Mogpie */
+extern int en_pedal;                             /* the pedal in use: 0 none (the piece's echo and plate), 1 Undertoad, 2 Snail, 3 Man-Moth, 4 Pygmalion, 5 Newtral, 6 L-ion, 7 Mogpie, 8 Satir */
 extern int en_ped_k[EN_NPED][4];                 /* each one's own knobs, 0 .. 100, the third -50 .. 50. Undertoad: Sink, Decay,
                                                   * Wah, Dry; Snail: Hold, Fade, Tone, Dry; Man-Moth: Type (chorus, flanger, phaser,
                                                   * tremolo), Speed, Depth, Dry; Pygmalion: Drive, Fuzz, Tone, Dry;
                                                   * Newtral: Time, Repeats, Wear, Dry; L-ion: Voice, Glow, Tail, Dry;
-                                                  * Mogpie: Trick, Size, Chance, Dry */
+                                                  * Mogpie: Trick, Size, Chance, Dry; Satir: Buzz, Ring, Drone, Dry */
 #define en_ped en_ped_k[en_pedal]                /* the ones in use */
 extern float en_ped_wah;                         /* the second meter, 0 .. 1: Undertoad's wah, heel to toe; what Snail holds; Man-Moth's sway;
                                                   * how hard Pygmalion bites; Newtral's repeats; L-ion's loudest voice */

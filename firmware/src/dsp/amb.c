@@ -5340,8 +5340,8 @@ int en_state_ok(void)                           /* (host tests) the plate's and 
  * away, and the tail stays one octave down however long it rings. Mono, 11.025 kHz.
  * The wah: a resonant band swept 350 Hz .. 2.2 kHz. Turned right, each pluck opens it (the level followed, against
  * its own slow peak, so soft and loud playing sweep alike); turned left, it rocks slowly by itself */
-const int8_t EN_PED_DEF[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}, {60, 45, 0, 30}, {60, 50, 45, 100}, {1, 55, 45, 60}, {3, 50, 65, 80}};
-int en_pedal, en_ped_k[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}, {60, 45, 0, 30}, {60, 50, 45, 100}, {1, 55, 45, 60}, {3, 50, 65, 80}};
+const int8_t EN_PED_DEF[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}, {60, 45, 0, 30}, {60, 50, 45, 100}, {1, 55, 45, 60}, {3, 50, 65, 80}, {60, 60, 45, 60}};
+int en_pedal, en_ped_k[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}, {60, 45, 0, 30}, {60, 50, 45, 100}, {1, 55, 45, 60}, {3, 50, 65, 80}, {60, 60, 45, 60}};
 float en_ped_wah;
 #define UND_N 2048
 #define UND_LO 8
@@ -6067,9 +6067,10 @@ static float nt_d, nt_dt, nt_fb, nt_wr, nt_lc, nt_hc, nt_lp, nt_hp, nt_acc, nt_y
 static int nt_clr, nt_next;
 static uint8_t nt_on, nt_odd;
 static void mog_reset(void);
+static void satir_reset(void);
 static void newt_step(uint32_t n)                /* once a chunk, whatever the pedal: whose the tape is, the knobs eased */
 {
-    const uint8_t on = en_pedal == EN_NEWT || en_pedal == EN_MOG ? (uint8_t)en_pedal : 0u;   /* (Mogpie has it too) */
+    const uint8_t on = en_pedal == EN_NEWT || en_pedal >= EN_MOG ? (uint8_t)en_pedal : 0u;   /* (Mogpie and Satir have it too) */
     const float e = fm_minf((float)n * (1.0f / EN_SR) / 0.03f, 1.0f), dt = (float)n * (1.0f / EN_SR);
     if (on != nt_on) {                           /* it changes hands: wiped first, a little a chunk, silent meanwhile */
         nt_on = on, nt_clr = TAPE_N;
@@ -6077,6 +6078,7 @@ static void newt_step(uint32_t n)                /* once a chunk, whatever the p
         nt_lp = nt_hp = nt_acc = nt_y0 = nt_y1 = nt_pk = nt_wob = nt_wob1 = nt_wan = nt_want = 0.0f;
         nt_dip = nt_dipt = 1.0f;
         mog_reset();
+        satir_reset();
     }
     if (nt_clr > 0) {
         const int k = nt_clr < 4000 ? nt_clr : 4000;
@@ -6236,12 +6238,114 @@ static inline void mogpie(float in, float *l, float *r)   /* a sample: the sound
     mg_yl[0] = mg_yl[1], mg_yl[1] = yl, mg_yr[0] = mg_yr[1], mg_yr[1] = yr;
     *l = mg_yl[0], *r = mg_yr[0];
 }
+static inline float svf_lp(const float *c, float *s, float x, float *bp);
+/* (AISLING FX-1) Satir, a sitar made of the harp. Three things: the bridge, which buzzes (each note's wave grazes it, and
+ * the buzz slides down as the note dies); eleven strings nobody touches, C4 to G5 on the white notes, that ring when
+ * their own note is played; and a drone, C3, G3 and C4, plucked in turn by the harp's own plucks. The strings are loops
+ * on the tape (Newtral's and Mogpie's: one of the three has it), at half the rate, and each one's length gives a little
+ * as it swings, which is its own buzz */
+#define SA_N 14
+#define SA_LEN 256
+static struct {
+    float d, g, lp, y;                           /* its length in samples, what is left a turn, its damping, where it is */
+} sa_v[SA_N] EN_POOL;
+static float sa_bz, sa_dr, sa_rg, sa_env, sa_pk, sa_f, sa_s, sa_c[4], sa_sv[2], sa_acc, sa_yl[2], sa_yr[2], sa_lv, sa_hp, sa_amp, sa_nz;
+static int sa_w, sa_wait, sa_burst, sa_turn;
+static uint8_t sa_odd;
+static void satir_reset(void)
+{
+    int k;
+    for (k = 0; k < SA_N; k++)
+        sa_v[k].lp = sa_v[k].y = 0.0f;
+    sa_env = sa_pk = sa_f = sa_s = sa_sv[0] = sa_sv[1] = sa_acc = sa_yl[0] = sa_yl[1] = sa_yr[0] = sa_yr[1] = sa_lv = sa_hp = sa_nz = 0.0f;
+    sa_w = sa_wait = sa_burst = sa_turn = 0, sa_odd = 0;
+}
+static void satir_step(uint32_t n)               /* once a chunk */
+{
+    static const int8_t NOTE[SA_N] = {0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 19, -12, -5, 0};   /* semitones from C4 */
+    const float dt = (float)n * (1.0f / EN_SR), e = fm_minf(dt / 0.03f, 1.0f), r = (float)en_ped_k[EN_SAT][1] * 0.01f;
+    const float t60 = 0.5f * fm_exp2f(4.0f * r);   /* (half a second .. 8) */
+    int k;
+    for (k = 0; k < SA_N; k++) {
+        const float d = NT_SR / (261.626f * fm_exp2f((float)NOTE[k] * (1.0f / 12.0f)));
+        sa_v[k].d = d - 0.43f;                   /* (less what the damping holds back) */
+        sa_v[k].g = fm_exp2f(-9.966f * d / ((k < 11 ? t60 : 5.0f) * NT_SR));
+        sa_v[k].lp = fm_flush(sa_v[k].lp);
+    }
+    sa_bz += ((float)en_ped_k[EN_SAT][0] * 0.01f - sa_bz) * e;
+    sa_dr += ((float)en_ped_k[EN_SAT][2] * 0.01f - sa_dr) * e;
+    sa_rg += (fm_minf(4.0f * r, 1.0f) - sa_rg) * e;   /* (Ring at 0 is none; by 25 it is all there, and then it is how long) */
+    sa_pk = fm_maxf(sa_pk * (1.0f - fm_minf(dt / 1.2f, 1.0f)), sa_env);
+    svf_coefs(sa_c, 900.0f * fm_exp2f(2.1f * fm_minf(sa_env / (sa_pk + 0.002f), 1.0f)), 0.35f);
+    en_ped_wah = fm_minf(1.5f * fm_sqrtf(sa_lv), 1.0f);
+    sa_lv = fm_flush(sa_lv * (1.0f - fm_minf(dt / 0.12f, 1.0f)));
+    sa_env = fm_flush(sa_env), sa_f = fm_flush(sa_f), sa_s = fm_flush(sa_s), sa_hp = fm_flush(sa_hp), sa_nz = fm_flush(sa_nz);
+    sa_sv[0] = fm_flush(sa_sv[0]), sa_sv[1] = fm_flush(sa_sv[1]);
+}
+static inline void satir(float in, float *l, float *r)   /* a sample: the sound in, all but the dry out */
+{
+    static const int8_t TURN[4] = {1, 2, 2, 0};  /* the drone's strings: Pa, Sa, Sa, low Sa */
+    const float a = fm_fabsf(in);
+    float h, bp, bz, x, yl = 0.0f, yr = 0.0f, ex;
+    int k;
+    sa_env += (a - sa_env) * (a > sa_env ? 0.02f : 0.0005f);
+    h = in / (sa_env + 0.004f) - 0.35f;          /* (the wave at one size however soft, and only its crests) */
+    h = h > 0.0f ? fm_minf(h * h, 4.0f) : 0.0f;
+    svf_lp(sa_c, sa_sv, h, &bp);
+    bz = 4.0f * sa_bz * sa_env * bp;
+    sa_acc += in + 0.07f * bz;
+    if ((sa_odd ^= 1u) != 0u) {
+        *l = bz + 0.5f * (sa_yl[0] + sa_yl[1]), *r = bz + 0.5f * (sa_yr[0] + sa_yr[1]);
+        return;
+    }
+    x = fm_clampf(0.5f * sa_acc, -2.0f, 2.0f), sa_acc = 0.0f;
+    ex = fm_fabsf(x);
+    sa_f += (ex - sa_f) * (ex > sa_f ? 0.05f : 0.004f);
+    sa_s += (sa_f - sa_s) * 0.0008f;
+    sa_wait -= sa_wait > 0;
+    if (!sa_wait && sa_f > 1.8f * sa_s + 0.004f) {   /* a pluck: the drone's next string */
+        sa_turn = (sa_turn + 1) & 3, sa_wait = (int)(NT_SR * 0.30f);
+        sa_burst = (int)sa_v[11 + TURN[sa_turn]].d, sa_amp = 0.0f;
+    }
+    sa_amp = fm_maxf(sa_amp, sa_f);
+    sa_hp += 0.25f * (x - sa_hp);
+    ex = 0.020f * sa_rg * (x + 1.5f * (x - sa_hp));       /* (the front of a note stirs them all a little) */
+    sa_w = (sa_w + 1) & (SA_LEN - 1);
+    for (k = 0; k < SA_N; k++) {
+        int16_t *const b = tape + k * SA_LEN;
+        const float d = sa_v[k].d - 1.6f * sa_bz * fm_clampf(5.0f * sa_v[k].y, 0.0f, 1.0f);   /* (against the bridge: shorter) */
+        const int i = (int)d;
+        const float s0 = (float)b[(sa_w - i) & (SA_LEN - 1)], s1 = (float)b[(sa_w - i - 1) & (SA_LEN - 1)];
+        const float y = (s0 + (s1 - s0) * (d - (float)i)) * (1.0f / 12000.0f);
+        float w;
+        sa_v[k].lp += 0.70f * (y - sa_v[k].lp);
+        sa_v[k].y = y;
+        w = sa_v[k].g * sa_v[k].lp;
+        if (k < 11) {
+            w += ex;
+            if (k & 1)
+                yl += y, yr += 0.35f * y;
+            else
+                yr += y, yl += 0.35f * y;
+        } else {
+            if (sa_burst > 0 && k == 11 + TURN[sa_turn]) {
+                sa_nz += 0.45f * ((cl_frand() * 2.0f - 1.0f) - sa_nz);
+                w += 3.8f * sa_dr * fm_minf(sa_amp, 0.5f) * sa_nz;
+                sa_burst--;
+            }
+            yl += 0.8f * y, yr += 0.8f * y;
+        }
+        b[sa_w] = s16(fm_clampf(w, -2.5f, 2.5f));
+    }
+    ex = fm_fabsf(yl) + fm_fabsf(yr);
+    sa_lv = ex > sa_lv ? ex : sa_lv;
+    sa_yl[0] = sa_yl[1], sa_yl[1] = yl, sa_yr[0] = sa_yr[1], sa_yr[1] = yr;
+}
 /* (AISLING FX-1) L-ion, a synth played by the harp. A narrow listener on every semitone from C4 to C6 (a tuned one-pole
  * twice, at a quarter of the rate) says which strings sound and how loudly, chords and all; the six loudest get a voice
  * each, which follows its string's loudness up at once and down no faster than Tail lets it, and its string's own
  * tuning (from how fast the listener's phase drifts), so it never beats sourly against the harp. The voices are worked
  * out at half the rate */
-static inline float svf_lp(const float *c, float *s, float x, float *bp);
 #define LN_N 25
 #define LN_V 6
 #define LN_SR (0.25f * EN_SR)
@@ -10093,10 +10197,12 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
     for (j = 0; j < n; j++) {
         float wl, wr, l, r, el, er, rin, cl, cr, sd, dry = 1.0f - 0.75f * fx_wash;
 #ifdef AISLING_FX
-        if (nt_clr > 0 || nt_on != (ped == EN_NEWT || ped == EN_MOG ? ped : 0))   /* (the tape is changing hands) */
+        if (nt_clr > 0 || nt_on != (ped == EN_NEWT || ped >= EN_MOG ? ped : 0))   /* (the tape is changing hands) */
             el = er = 0.0f;
         else if (nt_on == EN_MOG)
             mogpie(ped_in[j], &el, &er);
+        else if (nt_on == EN_SAT)
+            satir(ped_in[j], &el, &er);
         else if (nt_on)
             el = er = 0.85f * newtral(ped_in[j]);
         else
@@ -10264,6 +10370,8 @@ static void control(uint32_t n)                 /* once a chunk: the slow things
     newt_step(n);
     if (en_pedal == EN_MOG)
         mog_step(n);
+    if (en_pedal == EN_SAT)
+        satir_step(n);
     pl_decay += ((en_frozen ? 0.9995f : en_pedal == 1 ? 0.6f + 0.0037f * (float)en_ped[1] : en_pedal ? 0.85f : pl_decay_t) - pl_decay) * 0.002f;
 #else
     pl_decay += ((en_frozen ? 0.9995f : pl_decay_t) - pl_decay) * 0.002f;

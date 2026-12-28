@@ -279,14 +279,14 @@ static uint8_t fx_card_wait;
 static uint32_t fx_card_t;
 /* a pedal's knobs in place of HOME's while it is in use */
 #define NPED EN_NPED
-static const char *const PED_NAME[NPED] = {"FX-1", "Undertoad", "Snailmale", "Man-Moth", "Pygmalion", "Newtral", "L-ion", "Mogpie"};
+static const char *const PED_NAME[NPED] = {"FX-1", "Undertoad", "Snailmale", "Man-Moth", "Pygmalion", "Newtral", "L-ion", "Mogpie", "Satir"};
 static const char *const MOTH_TYPE[EN_MOTHS] = {"Chorus", "Flange", "Phase", "Trem", "Vibrato", "Warble", "Lo-fi"};
 static const char *const LION_VOICE[EN_LIONS] = {"Organ", "Neon", "Robot", "Choir"};
 static const char *const MOG_TRICK[EN_MOGS] = {"Back", "Stutter", "Chirp", "All"};
 static const char *const PED_LABEL[NPED][4] = {{0}, {"Sink", "Decay", "Wah", "Dry"}, {"Hold", "Fade", "Tone", "Dry"},
                                                  {"Type", "Speed", "Depth", "Dry"}, {"Drive", "Fuzz", "Tone", "Dry"},
                                                  {"Time", "Repeats", "Wear", "Dry"}, {"Voice", "Glow", "Tail", "Dry"},
-                                                 {"Trick", "Size", "Chance", "Dry"}};
+                                                 {"Trick", "Size", "Chance", "Dry"}, {"Buzz", "Ring", "Drone", "Dry"}};
 static const char *const PED_HELP[NPED][4] = {{0},
     {"How far the tail sinks: 100, an octave", "How long the tail rings",
      "Left rocks slowly, right by the pluck", "The sound itself; 0 is all wet"},
@@ -296,7 +296,8 @@ static const char *const PED_HELP[NPED][4] = {{0},
     {"How hard it is pushed", "Left warm and round, right buzzing", "Left dark, right bright", "The clean sound under it"},
     {"How far apart the repeats are", "How many; 100, for ever", "Worn tape: dull and wobbly", "The sound itself; 0, echo only"},
     {"Four synths, played by your strings", "Left dim, right bright", "How long a note rings on", "The sound itself; 0, synth only"},
-    {"How he throws your notes back", "How big a bit he takes", "How often he takes one", "The sound itself; 0, his bits only"}};
+    {"How he throws your notes back", "How big a bit he takes", "How often he takes one", "The sound itself; 0, his bits only"},
+    {"How much the bridge buzzes", "How long the other strings ring", "Low strings, plucked as you pluck", "The sound itself; 0, all sitar"}};
 /* its own colours, by night and by day alike: soft ones on a light panel, 0xRRGGBB, shaded and dithered to the screen's
  * 565 so a gradient has no bands */
 static const struct {
@@ -318,6 +319,8 @@ static const struct {
      RGB(34, 45, 90), RGB(38, 50, 96), RGB(116, 204, 234), RGB(255, 162, 74)},
     {0xF3EDFF, 0xB0A0DA, RGB(38, 24, 72), RGB(196, 36, 84), RGB(0, 118, 140), RGB(164, 150, 206), RGB(253, 251, 255),
      RGB(148, 134, 194), RGB(168, 154, 210), RGB(20, 140, 160), RGB(126, 72, 204)},
+    {0xFFE6D2, 0xE59A7C, RGB(74, 18, 34), RGB(170, 20, 64), RGB(150, 40, 70), RGB(214, 158, 134), RGB(255, 250, 244),
+     RGB(198, 132, 108), RGB(214, 150, 126), RGB(196, 96, 28), RGB(160, 40, 84)},
 };
 #define PED_S PED_SKIN[en_pedal]
 static const char *const PED_NO[8] = {"1", "2", "3", "4", "5", "6", "7", "8"};
@@ -4769,6 +4772,8 @@ static void draw_ped(uint32_t now)
         ped_meter(128, "ROAR", en_ped_wah, PED_S.in2);
     else if (en_pedal == EN_MOG)
         ped_meter(122, "SWAG", en_ped_wah, PED_S.in2);
+    else if (en_pedal == EN_SAT)
+        ped_meter(122, "RING", en_ped_wah, PED_S.in2);
     else
         ped_meter(122, "HOLD", en_ped_wah, PED_S.in2);
     if (en_pedal == EN_NEWT)
@@ -5446,6 +5451,74 @@ static void ped_mog(uint32_t trip, int up)       /* up 0..8: how much he is at i
 }
 #undef MP
 #undef MFILL
+/* Satir's: his name, and a satyr sat cross-legged with a sitar, pleased with himself. He nods to it; played, his
+ * strings shake, his brow goes up and notes come off the neck */
+static void ped_satir(uint32_t trip, int up)     /* up 0..8: how much it rings */
+{
+    const uint16_t dark = RGB(58, 24, 30), fur = RGB(112, 62, 44), wood = RGB(122, 52, 24), gold = RGB(250, 200, 92), skin = RGB(226, 158, 112);
+    const float u = (float)up * 0.125f, bob = fm_sinf((float)trip * (FM_TWO_PI / 12.0f)), hx = 173.0f + 1.2f * bob, hy = 15.6f + 0.6f * bob;
+    int i;
+    ped_glow(178, 22, 62.0f, 34.0f, RGB(255, 240, 200), 0.8f);
+    /* his legs, a goat's, folded */
+    ped_ball(196, 41, 15, 6, 0x9A6248, 0x4E2A20);
+    ped_ball(166, 43, 16, 5, 0x8A543E, 0x46241C);
+    lion_seg(208.0f, 43.0f, 216.0f, 40.0f, 2.6f, fur);
+    lion_seg(217.0f, 38.5f, 219.5f, 42.0f, 2.6f, dark);
+    ped_ball(175, 36, 9, 9, 0xE4AC80, 0xA86444);
+    ped_ball(175, 31, 13, 6, 0xF0BC90, 0xC07A54);   /* (his chest) */
+    /* ears, horns, head */
+    lion_seg(hx - 8.0f, hy, hx - 15.0f, hy - 3.0f, 1.9f, skin);
+    lion_seg(hx + 8.0f, hy, hx + 15.0f, hy - 3.0f, 1.9f, skin);
+    for (i = 0; i < 5; i++) {                    /* (up, out and round) */
+        static const int8_t H[6][2] = {{4, -8}, {7, -11}, {11, -12}, {14, -10}, {15, -7}, {12, -5}};
+        const float w = 2.3f - 0.32f * (float)i;
+        lion_seg(hx + (float)H[i][0], hy + (float)H[i][1], hx + (float)H[i + 1][0], hy + (float)H[i + 1][1], w, dark);
+        lion_seg(hx - (float)H[i][0], hy + (float)H[i][1], hx - (float)H[i + 1][0], hy + (float)H[i + 1][1], w, dark);
+    }
+    ped_ball((int32_t)(hx + 0.5f), (int32_t)(hy + 0.5f), 8, 10, 0xF6C69A, 0xBC7650);
+    for (i = 0; i < 5; i++)                      /* curls */
+        disc(hx - 6.4f + 3.2f * (float)i, hy - 7.0f - (i == 2 ? 1.6f : i & 1 ? 1.0f : 0.0f), 2.5f, fur);
+    disc(hx - 3.2f, hy - 0.5f, 2.2f, C_WHITE), disc(hx + 3.8f, hy - 0.5f, 2.2f, C_WHITE);
+    disc(hx - 2.4f, hy, 1.2f, dark), disc(hx + 4.6f, hy, 1.2f, dark);
+    lion_seg(hx - 5.8f, hy - 2.2f, hx - 1.0f, hy - 1.8f, 0.9f, dark);               /* (one lid low, */
+    lion_seg(hx + 1.6f, hy - 3.4f - 1.6f * u, hx + 6.6f, hy - 4.2f - 2.6f * u, 0.9f, dark);   /* .. one brow up) */
+    lion_seg(hx + 0.4f, hy + 1.0f, hx + 1.0f, hy + 3.2f, 0.8f, RGB(170, 96, 62));
+    lion_seg(hx - 2.8f, hy + 5.4f, hx + 1.6f, hy + 5.9f, 0.7f, dark);               /* (a smirk) */
+    lion_seg(hx + 1.6f, hy + 5.9f, hx + 5.0f, hy + 3.6f, 0.7f, dark);
+    /* the sitar: gourd, neck, the small gourd behind it */
+    ped_ball(222, 19, 5, 5, 0xE89A4C, 0x7A3414);
+    lion_seg(146.0f, 38.0f, 230.0f, 9.0f, 3.0f, wood);
+    lion_seg(146.0f, 36.0f, 229.0f, 7.4f, 0.8f, RGB(206, 116, 60));
+    for (i = 0; i < 8; i++) {
+        const float t = 0.30f + 0.08f * (float)i, x = 146.0f + 84.0f * t, y = 38.0f - 29.0f * t;
+        lion_seg(x - 1.1f, y - 2.8f, x + 1.1f, y + 2.8f, 0.5f, gold);
+    }
+    for (i = 0; i < 3; i++) {
+        const float x = 218.0f + 5.0f * (float)i, y = 38.0f - 29.0f * (x - 146.0f) / 84.0f;
+        lion_seg(x, y, x - 2.2f, y - 6.0f, 0.8f, dark), disc(x - 2.4f, y - 6.6f, 1.4f, gold);
+    }
+    ped_ball(146, 36, 14, 12, 0xF4B060, 0x8A3C18);
+    lion_seg(141.0f, 32.0f, 144.4f, 40.6f, 1.1f, RGB(255, 246, 220));               /* (the bridge) */
+    {
+        const float j = up ? (trip & 1u ? 1.0f : -1.0f) * (0.5f + 1.1f * u) : 0.0f;
+        lion_seg(142.6f, 36.2f, 184.0f, 22.7f + j, 0.5f, C_WHITE);
+        lion_seg(184.0f, 22.7f + j, 229.0f, 8.2f, 0.5f, C_WHITE);
+    }
+    /* his arms, and his beard over it all */
+    lion_seg(166.0f, 29.0f, 160.0f, 37.0f, 2.8f, skin), lion_seg(160.0f, 37.0f, 151.0f, 35.0f + (up ? 1.4f * bob : 0.0f), 2.4f, skin);
+    lion_seg(185.0f, 29.0f, 198.0f, 29.0f, 2.6f, skin), lion_seg(198.0f, 29.0f, 203.0f + 2.0f * u * bob, 20.0f, 2.3f, skin);
+    lion_seg(hx + 1.0f, hy + 9.0f, hx + 2.0f, hy + 14.0f, 2.4f, fur), lion_seg(hx + 2.0f, hy + 14.0f, hx + 3.6f, hy + 18.0f, 1.2f, fur);
+    if (up > 1)
+        for (i = 0; i < 2; i++) {                /* notes, rising off the neck */
+            const int p = (int)((trip + 6u * (uint32_t)i) % 12u);
+            const float x = 206.0f + 14.0f * (float)i + 2.0f * fm_sinf((float)p), y = 24.0f - 1.6f * (float)p + 8.0f * (float)i;
+            disc(x, y, 2.2f, RGB(176, 34, 70)), lion_seg(x + 1.8f, y, x + 1.8f, y - 7.0f, 0.6f, RGB(176, 34, 70));
+            lion_seg(x + 1.8f, y - 7.0f, x + 5.0f, y - 5.0f, 0.8f, RGB(176, 34, 70));
+        }
+    cv_text(12, 14, &FONT_UM, "SATIR", C_WHITE);
+    cv_text(10, 12, &FONT_UM, "SATIR", PED_INK);
+    cv_text(11, 12, &FONT_UM, "SATIR", PED_INK);
+}
 static void draw_ped_foot(void)                  /* .. and its foot, where the knob strip is */
 {
     static const char *const ST[3] = {"NO COMPUTER OR SOUND CARD", "NO SOUND SENT YET", "WAITING FOR SOUND"};
@@ -5487,15 +5560,17 @@ static void draw_ped_foot(void)                  /* .. and its foot, where the k
         ped_lion(trip, flesh);
     else if (en_pedal == EN_MOG)
         ped_mog(trip, flesh);
+    else if (en_pedal == EN_SAT)
+        ped_satir(trip, flesh);
     else
         ped_snail(trip >> 1);
     if (hot)
         caps(t, PED_HELP[en_pedal][ui.touched], sizeof t);
-    if (en_pedal >= EN_LION && (hot || live || en_pedal == EN_MOG))   /* (an edge, to stand clear of his grid, or of Mogpie) */
+    if (en_pedal >= EN_LION && (hot || live || en_pedal >= EN_MOG))   /* (an edge, to stand clear of his grid, or of Mogpie) */
         for (k = 0; k < 9; k++)
-            if (en_pedal == EN_MOG ? k != 4 : k & 1)
+            if (en_pedal >= EN_MOG ? k != 4 : k & 1)
                 text_c(119 + k % 3, 45 + k / 3, &FONT_XS, hot ? t : live ? "PRESETS: CHANGE PEDAL" : s.card && s.state < 3u ? ST[2] : ST[s.state > 2u ? 2u : s.state],
-                       en_pedal == EN_MOG ? RGB(238, 230, 252) : RGB(9, 15, 41));
+                       en_pedal == EN_SAT ? RGB(250, 206, 180) : en_pedal == EN_MOG ? RGB(238, 230, 252) : RGB(9, 15, 41));
     text_c(120, 46, &FONT_XS, hot ? t : live ? "PRESETS: CHANGE PEDAL" : s.card && s.state < 3u ? ST[2] : ST[s.state > 2u ? 2u : s.state],
            hot || live ? PED_INK : PED_HOT);
     cv_blit(0, KNB_Y);

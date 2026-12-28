@@ -165,3 +165,21 @@ expect ped0 1
 expect ped1 100
 expect ped2 65
 expect ped3 80
+# Satir
+tapkey w7
+wait 300
+spin K1 200
+spin K3 -200
+wait 300
+press GLO
+wait 800
+release GLO
+wait 300
+expect dirty 0
+reboot
+wait 1500
+expect pedal 8
+expect ped0 100
+expect ped1 60
+expect ped2 0
+expect ped3 60

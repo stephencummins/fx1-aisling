@@ -161,9 +161,33 @@ spin K4 -200
 wait 100
 expect ped3 0
 shot mogpie-dry.png
+# Satir
+spin PRESET 4
+wait 300
+expect pedal 8
+expect ped0 60
+expect ped1 60
+expect ped2 45
+expect ped3 60
+shot satir.png
+spin K1 200
+wait 100
+expect ped0 100
+spin K2 -200
+wait 100
+expect ped1 0
+spin K3 -200
+wait 100
+expect ped2 0
+spin K4 200
+wait 100
+expect ped3 100
 spin PRESET 4
 wait 300
 expect pedal 1
+spin PRESET -4
+wait 300
+expect pedal 8
 spin PRESET -4
 wait 300
 expect pedal 7
@@ -210,6 +234,9 @@ tapkey w1
 wait 300
 expect pedal 2
 tapkey w7
+wait 300
+expect pedal 8
+tapkey w1
 wait 300
 expect pedal 2
 # PRESETS: four clicks a pedal; a stray click is forgotten after a pause, or when the knob turns back
