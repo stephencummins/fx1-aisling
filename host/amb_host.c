@@ -979,6 +979,8 @@ static int expect(const char *what, const char *val)
         got = plat_fx_is_card();
     else if (!strcmp(what, "pedal"))              /* (FX-1) the pedal in use; pedN: its knob N (0 .. 3) */
         got = en_pedal;
+    else if (!strcmp(what, "chain"))              /* the pedals on, bit p - 1: pedal p */
+        got = en_chain >> 1;
     else if (!strcmp(what, "pedheld"))            /* (Snail) what it holds, 0 .. 100 */
         got = (int)(en_ped_wah * 100.0f + 0.5f);
     else if (!strcmp(what, "pedkept"))

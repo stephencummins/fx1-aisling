@@ -82,6 +82,7 @@ mkdir -p build/scenarios/fx/pedal                # .. a pedal's face
 run "scenario-fx-pedal" build/host/amb_host_fx tests/scenarios-fx/pedal.amb build/scenarios/fx/pedal
 run "scenario-fx-pedalsonly" build/host/amb_host_fx tests/scenarios-fx/pedalsonly.amb build/scenarios/fx/pedal
 run "scenario-fx-pedalsave" build/host/amb_host_fx tests/scenarios-fx/pedalsave.amb build/scenarios/fx/pedal
+run "scenario-fx-chain" build/host/amb_host_fx tests/scenarios-fx/chain.amb build/scenarios/fx/pedal
 run "scenario-fx-oldsave" build/host/amb_host_fx tests/scenarios-fx/oldsave.amb build/scenarios/fx/pedal   # .. from before Snail
 run "scenario-fx-snailkeys" sh -c "python3 tests/host/pluck_raw.py build/scenarios/fx/pluck.raw && AMB_FXCARD=0 AMB_FXRAW=build/scenarios/fx/pluck.raw build/host/amb_host_fx tests/scenarios-fx/snailkeys.amb build/scenarios/fx/pedal"
 for st in 1 4; do                                # .. Input saved on Card: no card at the next start (1), and one (4)

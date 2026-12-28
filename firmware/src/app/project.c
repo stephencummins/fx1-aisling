@@ -390,6 +390,14 @@ void project_apply(void)                         /* (then en_regrow keeps the pi
                 const int v = q->pings_ok == PED_KEPT ? (int8_t)q->pings[i] : p == 1 && proj.pedal ? proj.ped[i] : EN_PED_DEF[p][i];
                 en_ped_k[p][i] = v < lo ? lo : v > hi ? hi : v;
             }
+        en_chain = (uint16_t)(1u << en_pedal);   /* the chain: two bytes past the first pedal's knobs, the second a check
+                                                  * (a save from before chains has a pattern there): one a slot */
+        if (proj.slot[0].pings_ok == PED_KEPT && proj.slot[0].pings[5] == (proj.slot[0].pings[4] ^ 0xA5u)) {
+            uint32_t slots = 1u << en_ped_slot(en_pedal);
+            for (p = 1; p < EN_NPED; p++)
+                if ((proj.slot[0].pings[4] >> (p - 1) & 1u) && !(slots >> en_ped_slot(p) & 1u))
+                    slots |= 1u << en_ped_slot(p), en_chain |= (uint16_t)(1u << p);
+        }
     }
 #endif
 }
@@ -405,5 +413,7 @@ void project_pedal(void)                         /* the pedal and its knobs as t
             proj.slot[p - 1].pings[i] = (uint8_t)(int8_t)en_ped_k[p][i];
         proj.slot[p - 1].pings_ok = PED_KEPT;
     }
+    proj.slot[0].pings[4] = (uint8_t)(en_chain >> 1);
+    proj.slot[0].pings[5] = proj.slot[0].pings[4] ^ 0xA5u;
 }
 #endif

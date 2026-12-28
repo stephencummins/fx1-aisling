@@ -264,6 +264,9 @@ extern int en_ped_k[EN_NPED][4];                 /* each one's own knobs, 0 .. 1
                                                   * tremolo), Speed, Depth, Dry; Pygmalion: Drive, Fuzz, Tone, Dry;
                                                   * Newtral: Time, Repeats, Wear, Dry; L-ion: Voice, Glow, Tail, Dry;
                                                   * Mogpie: Trick, Size, Chance, Dry; Satyr: Buzz, Ring, Drone, Dry */
+extern uint16_t en_chain;                        /* the pedals on together, bit p: pedal p; en_pedal, the one shown, among them */
+static inline int en_ped_slot(int p) { return p == 1 ? 3 : p == 2 ? 2 : p == EN_NEWT || p >= EN_MOG ? 1 : 0; }   /* its place in
+                                                  * a chain, one pedal in each: 0 the sound, 1 the tape, 2 Snail, 3 Undertoad */
 #define en_ped en_ped_k[en_pedal]                /* the ones in use */
 extern float en_ped_wah;                         /* the second meter, 0 .. 1: Undertoad's wah, heel to toe; what Snail holds; Man-Moth's sway;
                                                   * how hard Pygmalion bites; Newtral's repeats; L-ion's loudest voice */

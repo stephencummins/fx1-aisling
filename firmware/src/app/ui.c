@@ -1106,9 +1106,52 @@ static void mac_home(void)                       /* (the user, 2026-10-28) a pie
 static void ped_pick(int p)                      /* a pedal, by PRESETS or by its key */
 {
     en_pedal = p;
+    en_chain = (uint16_t)(1u << p);
     project_pedal();
     ui.dirty = 1;
     say_as("PEDAL", PED_NAME[p], 0);             /* (no card: a pedal has its name on its face) */
+}
+static void ped_show(int p)                      /* one of those on: its face and its knobs; the chain as it is */
+{
+    en_pedal = p;
+    project_pedal();
+    ui.dirty = 1;
+    say_as("PEDAL", PED_NAME[p], 0);
+}
+static int ped_order(int i)                      /* the i-th pedal on, in the order they play; 0: no more */
+{
+    int s, p;
+    for (s = 0; s < 4; s++)
+        for (p = 1; p < EN_NPED; p++)
+            if ((en_chain >> p & 1u) && en_ped_slot(p) == s && !i--)
+                return p;
+    return 0;
+}
+static void ped_add(int p)                       /* a pedal's key with another's held: into the chain, or out of it. One of
+                                                  * a kind at a time: it takes its kind's place */
+{
+    int q;
+    if (en_chain == 1u << p) {                   /* (the only one: it stays) */
+        ped_show(p);
+        return;
+    }
+    if (en_chain >> p & 1u) {
+        en_chain &= (uint16_t)~(1u << p);
+        if (en_pedal == p)                       /* (it was the one shown: the first of the rest) */
+            en_pedal = ped_order(0);
+        project_pedal();
+        ui.dirty = 1;
+        say(PED_NAME[p], "OFF");
+        return;
+    }
+    for (q = 1; q < EN_NPED; q++)
+        if (en_ped_slot(q) == en_ped_slot(p))
+            en_chain &= (uint16_t)~(1u << q);
+    en_chain |= (uint16_t)(1u << p);
+    en_pedal = p;
+    project_pedal();
+    ui.dirty = 1;
+    say("+", PED_NAME[p]);
 }
 #define PED_CLICKS 4                             /* (his word, 28 Dec: a pedal a click was too touchy) */
 static void ped_turn(int32_t e)                  /* PRESETS: four clicks a pedal; a stray click is forgotten after a pause,
@@ -1122,7 +1165,12 @@ static void ped_turn(int32_t e)                  /* PRESETS: four clicks a pedal
         acc = 0;
     last = now, acc += e;
     n = acc / PED_CLICKS, acc %= PED_CLICKS;
-    if (n)
+    if (n && ped_order(1)) {                     /* (a chain: from one of its pedals to the next) */
+        int k = 0, m = 0;
+        while (ped_order(m))
+            k = ped_order(m) == en_pedal ? m : k, m++;
+        ped_show(ped_order((int)(((k + n % m) + m) % m)));
+    } else if (n)
         ped_pick((int)(((en_pedal - 1 + n % (NPED - 1)) + NPED - 1) % (NPED - 1)) + 1);
 }
 #endif
@@ -1472,6 +1520,22 @@ static void edit_released(uint32_t held)
  * the accents' strength, KNOB 3 the lane's chance, KNOB 4 Play: Auto (generated, as ever) or Pattern. The first
  * edit takes the pattern over from what Auto plays. The arrangement still takes lanes out (a Break, a fill) */
 static const uint8_t STEP_KEY[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};   /* the white keys */
+#ifdef AISLING_FX
+static void ped_key(int p, uint32_t others)      /* a pedal's white key: that pedal alone; one of a chain's, shown;
+                                                  * with another's held, in or out */
+{
+    int q;
+    for (q = 1; q < EN_NPED; q++)
+        if (q != p && (others >> STEP_KEY[q - 1] & 1u)) {
+            ped_add(p);
+            return;
+        }
+    if (en_chain >> p & 1u)
+        ped_show(p);
+    else
+        ped_pick(p);
+}
+#endif
 /* (BERLIN, spec 13) the black keys in normal playing: an effect each while held, eight of the grid's and three moves
  * (EN_MV_*, coded 100 + the move) */
 #define NBLACK 11
@@ -2543,8 +2607,8 @@ static void input(void)
 #ifdef AISLING_FX                                /* (FX-1: a white key a pedal; the top two, Snail's: let go, catch) */
                 if (st < 16 && down) {
                     if (st < NPED - 1)
-                        ped_pick(st + 1);
-                    else if (en_pedal == 2 && st >= 14) {
+                        ped_key(st + 1, keys & ~(1u << i));
+                    else if ((en_chain >> 2 & 1u) && st >= 14) {
                         en_ped_key = st == 15 ? 1 : 2;
                         say(st == 15 ? "CAUGHT" : "LET GO", 0);
                     }
@@ -2952,7 +3016,7 @@ static void draw_header(void)
                       (plat_usb_power() ? (plat_ms() / 600u) % 3u << 7 : 0u) | (ui.view == V_SETUP ? plat_cpu_pct() << 8 | plat_cpu_peak() << 15 |
                                                                            (plat_xruns() & 0x1FFu) << 22 : 0u));
 #ifdef AISLING_FX
-    h = hash(h, (uint32_t)en_pedal);
+    h = hash(h, (uint32_t)en_pedal | (uint32_t)en_chain << 8);
 #endif
 #ifdef AISLING_FX
     if (ped_bigband(0))
@@ -3033,8 +3097,24 @@ static void draw_header(void)
             cv_text(x, 8, &FONT_XS, c, K_DIM);   /* (the leftmost on the right: its changing width moves nothing) */
         } else {                                 /* elsewhere: the tempo and the beat light */
 #ifdef AISLING_FX                                /* (FX-1: no piece plays, so no tempo and no beat: the stream's rate) */
-        x -= text_w(&FONT_XS, "44.1 KHZ");
-        cv_text(x, 8, &FONT_XS, "44.1 KHZ", K_DIM);
+        if (ped_order(1)) {                      /* (a chain: its pedals in the order they play, each its colour and its
+                                                  * key's number, the one shown ringed) */
+            int k = 3;
+            for (; k >= 0; k--) {
+                const int p = ped_order(k);
+                const char d[2] = {(char)('0' + p), 0};
+                if (!p)
+                    continue;
+                x -= 15;
+                if (p == en_pedal)
+                    cv_round(x - 1, 5, 15, 18, 5, K_TEXT);
+                if (p != en_pedal && (p == EN_MOTH || p == EN_LION))   /* (the dark ones: an edge) */
+                    cv_round(x, 6, 13, 16, 4, K_DIM);
+                cv_round(x + 1, 7, 11, 14, 3, ped_rgb(PED_SKIN[p].bot));
+                cv_text(x + 7 - text_w(&FONT_XS, d) / 2, 9, &FONT_XS, d, PED_SKIN[p].ink);
+                x -= 1;
+            }
+        }
 #else
         x -= text_w(&FONT_S, t);
         cv_text(x, 6, &FONT_S, t, en_playing ? K_TEXT : K_DIM);
@@ -4289,14 +4369,17 @@ static void draw_pedlist(void)
     text_c(120, -1, &FONT_XS, "THE PEDALS: PRESETS, OR THE WHITE KEYS", K_DIM);
     for (i = 0; i < n; i++) {
         const int32_t w = two ? 112 : 228, x = two ? 6 + (i & 1) * 116 : 6, y = 18 + (two ? i >> 1 : i) * 31;
-        const int now = i + 1 == en_pedal;
+        const int now = i + 1 == en_pedal, lit = now || (en_chain >> (i + 1) & 1u);
         const uint16_t bg = ped_rgb(PED_SKIN[i + 1].bot), ink = PED_SKIN[i + 1].ink;
         const char d[2] = {(char)('1' + i), 0};
+        const int dark = i + 1 == EN_MOTH || i + 1 == EN_LION;
         if (now)
             cv_round(x - 2, y - 2, w + 4, 31, 7, K_ACC);
-        cv_round(x, y, w, 27, 5, now ? bg : K_PANEL);
-        cv_text(x + 8, y + 8, &FONT_XS, d, now ? ink : K_DIM);
-        cv_text(x + 22, y + 5, two ? &FONT_S : &FONT_B, PED_NAME[i + 1], now ? ink : bg);
+        else if (lit && dark)                    /* (on, in a chain: an edge, to show on black) */
+            cv_round(x - 1, y - 1, w + 2, 29, 6, K_DIM);
+        cv_round(x, y, w, 27, 5, lit ? bg : K_PANEL);
+        cv_text(x + 8, y + 8, &FONT_XS, d, lit ? ink : K_DIM);
+        cv_text(x + 22, y + 5, two ? &FONT_S : &FONT_B, PED_NAME[i + 1], lit || dark ? ink : bg);
         if (now && !two)
             cv_text(x + w - 10 - text_w(&FONT_XS, "ON"), y + 8, &FONT_XS, "ON", ink);
     }
@@ -6258,7 +6341,7 @@ static void draw_knobs(void)
         draw_ped_foot();
         return;
     }
-    h = hash(h, (uint32_t)en_pedal);
+    h = hash(h, (uint32_t)en_pedal | (uint32_t)en_chain << 8);
 #endif
     if (view_voice(ui.view) >= 0)
         h = hash(h, (uint32_t)proj.par[view_voice(ui.view)]);
@@ -6438,9 +6521,12 @@ static void leds(void)
 #endif
 #ifdef AISLING_FX
         (void)d;
-        k |= 1u << STEP_KEY[en_pedal - 1];       /* (the pedal in use; Snail's two, while they have something to do) */
-        if (en_pedal == 2)
-            k |= (en_ped_kept ? 0u : 1u << STEP_KEY[15]) | (en_ped_wah > 0.01f ? 1u << STEP_KEY[14] : 0u);
+        int q;
+        for (q = 1; q < EN_NPED; q++)            /* (the pedals on; Snail's two, while they have something to do) */
+            if (en_chain >> q & 1u)
+                k |= 1u << STEP_KEY[q - 1];
+        if (en_chain >> 2 & 1u)
+            k |= (en_ped_kept ? 0u : 1u << STEP_KEY[15]) | (en_ped_kept || (en_pedal == 2 && en_ped_wah > 0.01f) ? 1u << STEP_KEY[14] : 0u);
 #else
         if (d >= 0 && d < 16)
             k |= 1u << STEP_KEY[d];

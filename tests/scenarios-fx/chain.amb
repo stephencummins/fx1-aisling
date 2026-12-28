@@ -1,0 +1,87 @@
+# (AISLING FX-1) pedals together: one held, another tapped goes in or out; one of a kind at a time; saved and back.
+wait 300
+tapkey w3
+expect pedal 4
+expect chain 8
+# Pygmalion held: Newtral, Snailmale and Undertoad in
+key w3 down
+wait 60
+tapkey w4
+expect pedal 5
+expect chain 24
+tapkey w1
+tapkey w0
+wait 200
+expect chain 27
+expect pedal 1
+# another of a kind takes its place (Satyr for Newtral)
+tapkey w7
+expect chain 139
+key w3 up
+wait 60
+# a lit key: shown, the chain as it is; its knobs are its own
+tapkey w1
+expect pedal 2
+expect chain 139
+spin K1 -20
+expect ped0 50
+# PRESETS goes round the chain
+spin PRESET 4
+wait 100
+expect pedal 1
+spin PRESET 4
+wait 100
+expect pedal 4
+expect chain 139
+# out again
+key w3 down
+wait 60
+tapkey w1
+expect chain 137
+key w3 up
+wait 60
+# an unlit key: that one alone
+tapkey w5
+expect pedal 6
+expect chain 32
+# saved, and back after the power goes
+key w5 down
+wait 60
+tapkey w1
+tapkey w0
+key w5 up
+expect chain 35
+press GLO
+wait 800
+release GLO
+wait 300
+expect dirty 0
+reboot
+wait 1500
+expect chain 35
+expect pedal 1
+# a pedal alone again, saved alone
+tapkey w2
+expect chain 4
+# the one shown taken off: the first of the rest is shown, and still on
+key w2 down
+wait 60
+tapkey w4
+expect chain 20
+expect pedal 5
+tapkey w4
+expect chain 4
+expect pedal 3
+# the one held swapped for its own kind: the next still goes in
+tapkey w5
+expect chain 32
+tapkey w4
+expect chain 48
+tapkey w5
+expect chain 16
+expect pedal 5
+# the only one on stays on
+tapkey w4
+expect chain 16
+expect pedal 5
+key w2 up
