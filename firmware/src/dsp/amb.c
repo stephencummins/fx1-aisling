@@ -5340,8 +5340,8 @@ int en_state_ok(void)                           /* (host tests) the plate's and 
  * away, and the tail stays one octave down however long it rings. Mono, 11.025 kHz.
  * The wah: a resonant band swept 350 Hz .. 2.2 kHz. Turned right, each pluck opens it (the level followed, against
  * its own slow peak, so soft and loud playing sweep alike); turned left, it rocks slowly by itself */
-const int8_t EN_PED_DEF[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}, {60, 45, 0, 30}, {60, 50, 45, 100}};
-int en_pedal, en_ped_k[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}, {60, 45, 0, 30}, {60, 50, 45, 100}};
+const int8_t EN_PED_DEF[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}, {60, 45, 0, 30}, {60, 50, 45, 100}, {1, 55, 45, 60}};
+int en_pedal, en_ped_k[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}, {60, 45, 0, 30}, {60, 50, 45, 100}, {1, 55, 45, 60}};
 float en_ped_wah;
 #define UND_N 2048
 #define UND_LO 8
@@ -6106,6 +6106,188 @@ static inline float newtral(float in)            /* a sample: the sound in, its 
     nt_y0 = nt_y1, nt_y1 = y;
     return nt_y0;
 }
+/* (AISLING FX-1) L-ion, a synth played by the harp. A narrow listener on every semitone from C4 to C6 (a tuned one-pole
+ * twice, at a quarter of the rate) says which strings sound and how loudly, chords and all; the six loudest get a voice
+ * each, which follows its string's loudness up at once and down no faster than Tail lets it, and its string's own
+ * tuning (from how fast the listener's phase drifts), so it never beats sourly against the harp. The voices are worked
+ * out at half the rate */
+static inline float svf_lp(const float *c, float *s, float x, float *bp);
+#define LN_N 25
+#define LN_V 6
+#define LN_SR (0.25f * EN_SR)
+static struct {
+    float ar, ai, br, bi, cs, sn, g;
+} ln_b[LN_N] EN_POOL;                            /* (each listener's two stages, its turn a step, its gain) */
+static struct {
+    float env, tgt, ph, ph2, dt, cent, pr, pi, lv;
+    int8_t k;                                    /* its semitone, -1 none */
+} ln_v[LN_V];
+static float ln_acc, ln_oacc, ln_y0, ln_y1, ln_g, ln_gt, ln_glow, ln_sw, ln_lfo, ln_am = 1.0f, ln_c[3][4], ln_s[3][2], ln_mix[3], ln_hi;
+static int ln_ph, ln_m;
+static uint8_t ln_was, ln_odd, ln_type;
+static const float LN_LEV[EN_LIONS] = {0.24f, 0.44f, 0.34f, 0.85f};   /* (as loud as each other, and as the harp) */
+static void lion_start(void)
+{
+    int k;
+    for (k = 0; k < LN_N; k++) {
+        const float w = FM_TWO_PI * 261.626f * fm_exp2f((float)k * (1.0f / 12.0f)) / LN_SR, q = 1.0f - 0.4f * 0.0595f * w;
+        ln_b[k].ar = ln_b[k].ai = ln_b[k].br = ln_b[k].bi = 0.0f;
+        ln_b[k].cs = q * fm_cosf(w), ln_b[k].sn = q * fm_sinf(w), ln_b[k].g = 1.0f - q;
+    }
+    for (k = 0; k < LN_V; k++)
+        ln_v[k].env = ln_v[k].tgt = ln_v[k].lv = ln_v[k].cent = 0.0f, ln_v[k].k = -1;
+    ln_acc = ln_oacc = ln_y0 = ln_y1 = ln_g = ln_gt = ln_sw = ln_lfo = ln_hi = 0.0f, ln_ph = ln_m = 0;
+    memset(ln_s, 0, sizeof ln_s);
+}
+static void lion_step(uint32_t n)                /* once a chunk: who sounds, the knobs eased, the filters */
+{
+    static const float VOW[4][2] = {{330.0f, 800.0f}, {700.0f, 1150.0f}, {520.0f, 1850.0f}, {300.0f, 2500.0f}};   /* oo, ah, eh, ee */
+    const float dt = (float)n * (1.0f / EN_SR), e = fm_minf(dt / 0.03f, 1.0f);
+    const float glow = (float)en_ped_k[EN_LION][1] * 0.01f, tail = (float)en_ped_k[EN_LION][2] * 0.01f;
+    const float dn = fm_exp2f(-dt / (0.03f * fm_exp2f(7.4f * tail)));        /* (half as loud in 30 ms .. 5 s) */
+    const int type = en_ped_k[EN_LION][0] & 3;
+    float a[LN_N], top = 0.0f, pk = 0.0f;
+    int k, i;
+    if (!ln_was)
+        lion_start(), ln_was = 1, ln_type = (uint8_t)type, ln_glow = glow;
+    ln_glow += (glow - ln_glow) * e;
+    ln_gt = type == ln_type ? 1.0f : 0.0f;       /* (another voice: out, then in) */
+    if (type != ln_type && ln_g < 0.01f) {
+        ln_type = (uint8_t)type;
+        memset(ln_s, 0, sizeof ln_s);
+    }
+    for (k = 0; k < LN_N; k++) {
+        ln_b[k].ar = fm_flush(ln_b[k].ar), ln_b[k].ai = fm_flush(ln_b[k].ai);
+        ln_b[k].br = fm_flush(ln_b[k].br), ln_b[k].bi = fm_flush(ln_b[k].bi);
+        a[k] = 2.0f * fm_sqrtf(ln_b[k].br * ln_b[k].br + ln_b[k].bi * ln_b[k].bi);
+    }
+    for (k = LN_N - 1; k >= 0; k--) {            /* a string's own overtones, an octave and a twelfth up, are not strings */
+        if (k >= 12)
+            a[k] -= 0.5f * a[k - 12];
+        if (k >= 19)
+            a[k] -= 0.35f * a[k - 19];
+        a[k] = a[k] < 0.0f ? 0.0f : a[k];
+        top = a[k] > top ? a[k] : top;
+    }
+    for (i = 0; i < LN_V; i++)
+        ln_v[i].tgt = 0.0f;
+    for (k = 0; k < LN_N; k++) {
+        const float x = a[k];
+        int v = -1, f = -1;
+        for (i = 0; i < LN_V; i++)
+            if (ln_v[i].k == k)
+                v = i;
+        if (x < (v < 0 ? 0.0024f : 0.0010f) || x < (v < 0 ? 0.16f : 0.06f) * top || (k && a[k - 1] > x) || (k < LN_N - 1 && a[k + 1] >= x))
+            continue;                            /* (too quiet, or only its neighbour heard through the wall) */
+        if (v < 0) {                             /* a new string: a free voice, or the faintest if it is fainter */
+            for (i = 0; i < LN_V; i++)
+                if (f < 0 || (ln_v[i].k < 0 ? -1.0f : ln_v[i].env) < (ln_v[f].k < 0 ? -1.0f : ln_v[f].env))
+                    f = i;
+            if (ln_v[f].k >= 0 && ln_v[f].env > 0.5f * fm_sqrtf(x))
+                continue;
+            v = f;
+            ln_v[v].k = (int8_t)k, ln_v[v].env = 0.0f, ln_v[v].cent = 0.0f, ln_v[v].pr = ln_v[v].pi = 0.0f;
+        }
+        ln_v[v].tgt = fm_sqrtf(x);               /* (a root: a soft string still speaks) */
+        if (ln_v[v].tgt > 1.35f * ln_v[v].lv)    /* plucked: the sweep starts over */
+            ln_sw = 1.0f;
+        if (ln_m > 0) {                          /* how far off its semitone the string is: its phase against ours */
+            const float w = FM_TWO_PI * 261.626f * fm_exp2f((float)k * (1.0f / 12.0f)) / LN_SR * (float)ln_m;
+            const float c = fm_cosf(w), s = fm_sinf(w), qr = ln_v[v].pr * c - ln_v[v].pi * s, qi = ln_v[v].pr * s + ln_v[v].pi * c;
+            const float br = ln_b[k].br, bi = ln_b[k].bi, re = br * qr + bi * qi, im = bi * qr - br * qi;
+            if (re > 1.0e-9f)                    /* (the angle in turns of w, to octaves) */
+                ln_v[v].cent += (fm_clampf(1.4427f * im / re / w, -0.036f, 0.036f) - ln_v[v].cent) * fm_minf(dt / 0.08f, 1.0f);
+            ln_v[v].pr = br, ln_v[v].pi = bi;
+        }
+    }
+    ln_m = 0;
+    ln_lfo += 5.3f * dt;
+    ln_lfo -= ln_lfo >= 1.0f ? 1.0f : 0.0f;
+    ln_sw *= fm_exp2f(-dt / 0.16f);
+    for (i = 0; i < LN_V; i++) {
+        const float vib = ln_type == 3 ? 0.006f * fm_sinf(FM_TWO_PI * (ln_lfo + 0.17f * (float)i)) : 0.0f;
+        ln_v[i].lv += (ln_v[i].tgt - ln_v[i].lv) * fm_minf(dt / 0.05f, 1.0f);
+        ln_v[i].env = ln_v[i].tgt > ln_v[i].env ? ln_v[i].env + (ln_v[i].tgt - ln_v[i].env) * fm_minf(dt / 0.012f, 1.0f)
+                                                : fm_maxf(ln_v[i].env * dn, ln_v[i].tgt);
+        if (ln_v[i].env < 0.004f)
+            ln_v[i].env = 0.0f, ln_v[i].k = ln_v[i].tgt > 0.0f ? ln_v[i].k : -1;
+        if (ln_v[i].k >= 0)                      /* (an octave under the string, a step of the half rate) */
+            ln_v[i].dt = 130.813f * fm_exp2f((float)ln_v[i].k * (1.0f / 12.0f) + ln_v[i].cent + vib) * (2.0f / EN_SR);
+        pk = ln_v[i].env > pk ? ln_v[i].env : pk;
+    }
+    ln_hi += (pk - ln_hi) * e;
+    en_ped_wah = fm_minf(2.6f * ln_hi, 1.0f);
+    ln_am = 1.0f + (ln_type == 0 ? 0.22f * fm_sinf(FM_TWO_PI * ln_lfo) : 0.0f);
+    if (ln_type == 1) {                          /* Neon: bright saws, the filter opening with the string */
+        svf_coefs(ln_c[0], 2.0f * 420.0f * fm_exp2f(3.2f * ln_glow + 1.6f * fm_minf(2.5f * ln_hi, 1.0f)), 0.7f);
+        ln_mix[0] = 1.0f, ln_mix[1] = 0.25f;
+    } else if (ln_type == 2) {                   /* Robot: a sharp filter that falls after each pluck */
+        svf_coefs(ln_c[0], 2.0f * 260.0f * fm_exp2f(1.3f * ln_glow + (1.6f + 1.9f * ln_glow) * ln_sw), 0.22f);
+        ln_mix[0] = 0.75f, ln_mix[1] = 0.45f;
+    } else if (ln_type == 3) {                   /* Choir: three vowels' worth of Glow, opening a little with each note */
+        const float u = fm_clampf(3.0f * ln_glow + 0.5f * ln_sw, 0.0f, 2.999f);
+        const int j = (int)u;
+        const float f = u - (float)j;
+        svf_coefs(ln_c[0], 2.0f * (VOW[j][0] + (VOW[j + 1][0] - VOW[j][0]) * f), 0.16f);
+        svf_coefs(ln_c[1], 2.0f * (VOW[j][1] + (VOW[j + 1][1] - VOW[j][1]) * f), 0.12f);
+        svf_coefs(ln_c[2], 2.0f * 3000.0f, 0.2f);
+    }
+    for (i = 0; i < 3; i++)
+        ln_s[i][0] = fm_flush(ln_s[i][0]), ln_s[i][1] = fm_flush(ln_s[i][1]);
+}
+static inline float ln_wrap(float x) { return x >= 1.0f ? x - 1.0f : x; }
+static inline float lion(float in)               /* a sample: the sound in, the synth out */
+{
+    float y = 0.0f, bp;
+    int i, k;
+    ln_acc += in;
+    if (++ln_ph >= 4) {                          /* the listeners */
+        const float x = 0.25f * ln_acc;
+        ln_ph = 0, ln_acc = 0.0f, ln_m++;
+        for (k = 0; k < LN_N; k++) {
+            const float c = ln_b[k].cs, s = ln_b[k].sn, g = ln_b[k].g;
+            const float ar = c * ln_b[k].ar - s * ln_b[k].ai + g * x, ai = s * ln_b[k].ar + c * ln_b[k].ai;
+            const float br = c * ln_b[k].br - s * ln_b[k].bi + g * ar, bi = s * ln_b[k].br + c * ln_b[k].bi + g * ai;
+            ln_b[k].ar = ar, ln_b[k].ai = ai, ln_b[k].br = br, ln_b[k].bi = bi;
+        }
+    }
+    if ((ln_odd ^= 1u) != 0u)
+        return 0.5f * (ln_y0 + ln_y1);
+    for (i = 0; i < LN_V; i++) {
+        const float dt = ln_v[i].dt, e = ln_v[i].env;
+        float p, q, o;
+        if (ln_v[i].k < 0)
+            continue;
+        ln_v[i].ph = p = ln_wrap(ln_v[i].ph + dt);
+        q = ln_wrap(2.0f * p);
+        if (ln_type == 0)                        /* the drawbars, from an octave under; Glow pulls the high ones out (sines: organ()'s own table would cost
+                                                  * 4 KB that FX-1 does not have) */
+            o = 0.8f * sine(p) + 0.85f * sine(q) + 0.24f * sine(3.0f * p) + (0.16f + 0.55f * ln_glow) * sine(4.0f * p) + ln_glow * (0.4f * sine(6.0f * p) + 0.35f * sine(8.0f * p));
+        else if (ln_type == 1) {                 /* two saws a little apart, and a pulse under them */
+            ln_v[i].ph2 = ln_wrap(ln_v[i].ph2 + 2.0f * dt * 1.0052f);
+            o = 0.5f * (blep_saw(q, 2.0f * dt) + blep_saw(ln_v[i].ph2, 2.0f * dt)) + 0.3f * blep_pulse(p, dt, 0.5f);
+        } else if (ln_type == 2)                 /* a hollow pulse, an octave down and at the string */
+            o = 0.55f * blep_pulse(p, dt, 0.5f) + 0.45f * blep_pulse(q, 2.0f * dt, 0.3f);
+        else {                                   /* two throats */
+            ln_v[i].ph2 = ln_wrap(ln_v[i].ph2 + dt * 1.0041f);
+            o = 0.5f * (blep_saw(p, dt) + blep_saw(ln_v[i].ph2, dt));
+        }
+        y += o * e;
+    }
+    if (ln_type == 3) {
+        float a, b, c;
+        svf_lp(ln_c[0], ln_s[0], y, &a), svf_lp(ln_c[1], ln_s[1], y, &b), svf_lp(ln_c[2], ln_s[2], y, &c);
+        y = 0.35f * a + 0.3f * b + 0.08f * c;
+    } else if (ln_type) {
+        const float l = svf_lp(ln_c[0], ln_s[0], y, &bp);
+        y = ln_mix[0] * l + ln_mix[1] * bp;
+    }
+    ln_g += (ln_gt - ln_g) * 0.004f;
+    y *= LN_LEV[ln_type] * ln_g * ln_am;
+    y = y / (1.0f + 0.9f * fm_fabsf(y));
+    ln_y0 = ln_y1, ln_y1 = y;
+    return ln_y0;
+}
 #endif
 
 /* ------------------------------------------------------------ parameters --- */
@@ -6408,6 +6590,7 @@ void en_init(void)
     sn_env = sn_vol = 0.0f, sn_st = 0, sn_since = SN_REST, en_ped_kept = en_ped_key = 0;
     mo_ph = mo_dep = mo_on = mo_g = 0.0f, mo_was = 0;
     nt_on = 0, nt_clr = 0;
+    ln_was = 0;
     ped_off[0] = ped_off[1] = ped_end[0] = ped_end[1] = 0.0f;
 #endif
     memset(pl_buf, 0, sizeof pl_buf);            /* (BERLIN) the plate and the diffusers quiet too: a reset rings with
@@ -9738,6 +9921,8 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
                         moth(&il, &ir, &wtl, &wtr);
                     else if (ped == EN_PYG)
                         wtl = wtr = pygmalion(0.5f * (il + ir));
+                    else if (ped == EN_LION)
+                        wtl = wtr = lion(0.5f * (il + ir));
                     ped_in[j] = 0.5f * (il + ir + wtl + wtr);
                 }
                 fxdry_s += (dry_to - fxdry_s) * 0.002f;
@@ -9940,6 +10125,10 @@ static void control(uint32_t n)                 /* once a chunk: the slow things
         pyg_step(n);
     else
         py_was = 0.0f;
+    if (en_pedal == EN_LION)
+        lion_step(n);
+    else
+        ln_was = 0;
     newt_step(n);
     pl_decay += ((en_frozen ? 0.9995f : en_pedal == 1 ? 0.6f + 0.0037f * (float)en_ped[1] : en_pedal ? 0.85f : pl_decay_t) - pl_decay) * 0.002f;
 #else

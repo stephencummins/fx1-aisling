@@ -122,3 +122,27 @@ spin PRESET -4
 wait 300
 expect ped1 0
 expect ped2 -50
+# L-ion: his Voice kept, and Newtral's as they were
+spin PRESET 8
+wait 300
+expect pedal 6
+spin K1 2
+spin K3 200
+wait 300
+expect ped0 3
+press GLO
+wait 800
+release GLO
+wait 300
+expect dirty 0
+reboot
+wait 1500
+expect pedal 6
+expect ped0 3
+expect ped1 55
+expect ped2 100
+expect ped3 60
+spin PRESET -4
+wait 300
+expect ped0 0
+expect ped2 100
