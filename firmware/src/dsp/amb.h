@@ -243,11 +243,15 @@ extern int32_t *en_usb_out;
 extern const int16_t *en_fx_in;
 extern int en_fx_dry;                            /* how much of it goes straight to the output, 0 .. 100 (100 at start);
                                                   * the echo and the plate are fed whatever this says, so 0 is all wet */
-#define EN_NPED 2                                /* (none, Undertoad) */
-extern const int8_t EN_PED_DEF[4];               /* a pedal's knobs as it comes */
-extern int en_pedal;                             /* the pedal in use: 0 none (the piece's echo and plate), 1 Undertoad */
-extern int en_ped[4];                            /* its knobs: Sink 0 .. 100, Decay 0 .. 100, Wah -50 .. 50, Dry 0 .. 100 */
-extern float en_ped_wah;                         /* where the wah is now, 0 (heel) .. 1 (toe); 0 while it is off */
+#define EN_NPED 3                                /* (none, Undertoad, Snail) */
+extern const int8_t EN_PED_DEF[EN_NPED][4];      /* the pedals' knobs as they come */
+extern int en_pedal;                             /* the pedal in use: 0 none (the piece's echo and plate), 1 Undertoad, 2 Snail */
+extern int en_ped_k[EN_NPED][4];                 /* each one's own knobs, 0 .. 100, the third -50 .. 50. Undertoad: Sink, Decay,
+                                                  * Wah, Dry; Snail: Hold, Fade, Tone, Dry */
+#define en_ped en_ped_k[en_pedal]                /* the ones in use */
+extern float en_ped_wah;                         /* the second meter, 0 .. 1: Undertoad's wah, heel to toe; what Snail holds */
+extern volatile uint8_t en_ped_key;              /* Snail's keys: 1 catch what sounds now and keep it, 2 let it go */
+extern uint8_t en_ped_kept;                      /* .. a chord caught by the key: kept till it is let go */
 extern float en_fx_level[2];                     /* its peak, L and R, 0 .. 1 of full scale, falling slowly: the meters */
 #endif
 

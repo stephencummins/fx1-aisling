@@ -61,6 +61,10 @@ void piece_recipe(int i, int16_t *par, uint16_t *pool)
     *pool = s.pool;
 }
 
+#ifdef AISLING_FX
+#define PED_KEPT 2
+_Static_assert(EN_NPED - 1 <= NPIECES, "a slot a pedal");
+#endif
 _Static_assert(sizeof(project_t) <= 3840u, "the project must fit one storage sector's payload");
 
 static void take(const slot_t *s)                /* a piece's settings into play, the globals kept */
@@ -84,8 +88,10 @@ static void keep(void)                           /* the piece playing, into its 
         proj.slot[proj.piece].par[p] = proj.par[p];
     proj.slot[proj.piece].pool = proj.pool;
     proj.slot[proj.piece].screen = proj.screen;
+#ifndef AISLING_FX                                /* (FX-1: no patterns; a pedal's knobs are there, project_pedal) */
     en_seq_get(proj.slot[proj.piece].pings);
     proj.slot[proj.piece].pings_ok = 1;
+#endif
 }
 
 static void defaults_of(int b, project_t *x)     /* bank b's recipes, its first piece playing */
@@ -248,6 +254,11 @@ int project_load(void)                           /* (packs) the pack, the eight'
     pack_n = (uint16_t)(n > 0 && !pk_check(pack_b, n) ? n : 0);
     bank = 0, off_dirty = 0;
     r = load_of(OBJ_PROJ, 0, &proj);
+#ifdef AISLING_FX
+    proj.bank = 0;                               /* (FX-1: every pedal stands in one room, the eighth's: Undertoad was made there) */
+    if (proj.piece != NPIECES - 1)
+        project_piece(NPIECES - 1);
+#endif
     if (!pack_n) {
         proj.bank = 0;
         return r;
@@ -348,7 +359,9 @@ void pack_patch_own(int l)                       /* (1.6) layer l's Patch as the
 void project_apply(void)                         /* (then en_regrow keeps the piece's loops, if it has them) */
 {
     int i;
+#ifndef AISLING_FX
     const slot_t *s = &proj.slot[proj.piece];
+#endif
     pk_piece_t pk;
     bank_stale = 0;
     if (pack_piece(bank, proj.piece, &pk)) {     /* (packs) its air, before the parameters ask for it; its patches */
@@ -359,23 +372,38 @@ void project_apply(void)                         /* (then en_regrow keeps the pi
     for (i = 0; i < P_NPARAMS; i++)
         en_set(i, proj.par[i]);
     en_pool(proj.pool);
-    en_seq(s->pings_ok ? s->pings : 0);
 #ifdef AISLING_FX
-    if (proj.pedal) {                            /* (a value out of its range: to its end) */
-        en_pedal = proj.pedal - 1 < EN_NPED ? proj.pedal - 1 : 0;
-        for (i = 0; i < 4; i++) {
-            const int lo = i == 2 ? -50 : 0, hi = i == 2 ? 50 : 100, v = proj.ped[i];
-            en_ped[i] = v < lo ? lo : v > hi ? hi : v;
-        }
+    en_seq(0);
+#else
+    en_seq(s->pings_ok ? s->pings : 0);
+#endif
+#ifdef AISLING_FX
+    en_pedal = proj.pedal >= 2 && proj.pedal - 1 < EN_NPED ? proj.pedal - 1 : 1;   /* (always a pedal: the pieces' rooms are gone) */
+    {
+        int p;                                   /* each pedal's knobs: its slot's first four pattern bytes, marked by
+                                                  * PED_KEPT (from before Snail: Undertoad's alone, in proj.ped). A value
+                                                  * out of its range: to its end */
+        for (p = 1; p < EN_NPED; p++)
+            for (i = 0; i < 4; i++) {
+                const slot_t *q = &proj.slot[p - 1];
+                const int lo = i == 2 ? -50 : 0, hi = i == 2 ? 50 : 100;
+                const int v = q->pings_ok == PED_KEPT ? (int8_t)q->pings[i] : p == 1 && proj.pedal ? proj.ped[i] : EN_PED_DEF[p][i];
+                en_ped_k[p][i] = v < lo ? lo : v > hi ? hi : v;
+            }
     }
 #endif
 }
 #ifdef AISLING_FX
 void project_pedal(void)                         /* the pedal and its knobs as they are now, to be saved */
 {
-    int i;
+    int i, p;
     proj.pedal = (uint8_t)(en_pedal + 1);
     for (i = 0; i < 4; i++)
-        proj.ped[i] = (int8_t)en_ped[i];
+        proj.ped[i] = (int8_t)en_ped_k[1][i];
+    for (p = 1; p < EN_NPED; p++) {
+        for (i = 0; i < 4; i++)
+            proj.slot[p - 1].pings[i] = (uint8_t)(int8_t)en_ped_k[p][i];
+        proj.slot[p - 1].pings_ok = PED_KEPT;
+    }
 }
 #endif

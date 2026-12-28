@@ -1,8 +1,7 @@
-# (AISLING FX-1) a pedal's face: PRESETS past the last piece brings up Undertoad. Its four dials at their first
-# levels, at both ends, and with a knob turning; then back to a piece, and to the pedal again.
-wait 1500
-spin PRESET 8
+# (AISLING FX-1) the pedals' faces. PRESETS goes round the pedals, and only them; a white key goes to one straight away.
+# Each one's four dials at their first levels, at both ends, and with a knob turning.
 wait 2500
+expect pedal 1
 shot pedal.png
 expect helpfit 0
 spin K1 -200
@@ -26,6 +25,37 @@ shot perform.png
 tap SEL
 wait 1500
 shot back.png
-spin PRESET -1
+spin PRESET 1
 wait 2500
-shot piece.png
+expect pedal 2
+shot snail.png
+expect helpfit 0
+spin K1 200
+wait 100
+shot snail-hold.png
+spin K2 -200
+wait 100
+shot snail-fade.png
+spin K3 -100
+wait 100
+shot snail-tone.png
+spin K4 -200
+wait 100
+shot snail-dry.png
+wait 5000
+shot snail-dark.png
+spin PRESET 1
+wait 300
+expect pedal 1
+spin PRESET -1
+wait 300
+expect pedal 2
+tapkey w0
+wait 300
+expect pedal 1
+tapkey w1
+wait 300
+expect pedal 2
+tapkey w5
+wait 300
+expect pedal 2

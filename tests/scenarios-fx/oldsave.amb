@@ -1,0 +1,15 @@
+# (AISLING FX-1) a save from before Snail: Undertoad and its knobs as they were left, Snail as it comes.
+storefile tests/host/proj-fx-undertoad.bin
+reboot
+wait 1500
+expect pedal 1
+expect ped0 65
+expect ped1 85
+expect ped2 0
+expect ped3 70
+spin PRESET 1
+wait 300
+expect ped0 70
+expect ped1 100
+expect ped2 0
+expect ped3 100

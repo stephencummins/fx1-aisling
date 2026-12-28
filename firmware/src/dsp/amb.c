@@ -5340,8 +5340,8 @@ int en_state_ok(void)                           /* (host tests) the plate's and 
  * away, and the tail stays one octave down however long it rings. Mono, 11.025 kHz.
  * The wah: a resonant band swept 350 Hz .. 2.2 kHz. Turned right, each pluck opens it (the level followed, against
  * its own slow peak, so soft and loud playing sweep alike); turned left, it rocks slowly by itself */
-const int8_t EN_PED_DEF[4] = {75, 80, 38, 100};
-int en_pedal, en_ped[4] = {75, 80, 38, 100};     /* Sink, Decay, Wah (-50 .. 50), Dry */
+const int8_t EN_PED_DEF[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}};
+int en_pedal, en_ped_k[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}};
 float en_ped_wah;
 #define UND_N 2048
 #define UND_LO 8
@@ -5404,9 +5404,9 @@ static inline float undertoad(float x)           /* a sample at the plate's rate
 }
 static void ped_step(uint32_t n)                 /* once a chunk: the wah's place, the knobs eased */
 {
-    const float w = (float)en_ped[2] * 0.02f, t = (float)n * (1.0f / EN_SR);
+    const float w = en_pedal == 1 ? (float)en_ped[2] * 0.02f : 0.0f, t = (float)n * (1.0f / EN_SR);
     float to;
-    und_mix += ((float)en_ped[0] * 0.01f - und_mix) * fm_minf(t / 0.05f, 1.0f);
+    und_mix += ((float)en_ped_k[1][0] * 0.01f - und_mix) * fm_minf(t / 0.05f, 1.0f);
     wah_amt += (fm_minf(fm_fabsf(w) * 2.0f, 1.0f) - wah_amt) * fm_minf(t / 0.05f, 1.0f);
     wah_pk = fm_maxf(wah_pk * (1.0f - fm_minf(t / 4.0f, 1.0f)), fm_maxf(wah_env, 0.004f));   /* (rests: not on hiss) */
     wah_ph += t / 4.5f;                          /* (left: heel to toe and back in 4.5 s) */
@@ -5711,6 +5711,140 @@ static inline void cloud(float in, float *ol, float *or_)
     }
 }
 
+#ifdef AISLING_FX
+/* ------------------------------------------------ FX-1's pedals: Snail --- */
+/* (AISLING FX-1) Snail: a chord is caught and carried as a drone while you play over it, the dry clean on top. It
+ * holds 0.74 s in the cloud's line (the cloud stands aside), its level evened out as it is written, so a string dying
+ * away doesn't throb when it is read; four overlapping grains, 0.4 s each through a soft window, from anywhere in it,
+ * so there is no loop to hear. Hands-free: the first note after a rest of 1.6 s begins a catch, from 90 ms after it
+ * (the ring, not the pluck); a note while it listens starts it again, so a rolled chord comes out whole. Notes that
+ * follow on are only played over it. The key catches at once and keeps it, whatever is played, till it is let go */
+#define SN_GL 4400                               /* a grain */
+#define SN_REST 17640                            /* 1.6 s at 11.025 kHz */
+#define SN_WAIT 992
+#define SN_MOST 13230                            /* a roll is listened to for 1.2 s at most */
+#define SN_OUT 2.4f                              /* (the drone's level against the playing's) */
+#define SN_AVG 0.12f                             /* what the line is evened to */
+volatile uint8_t en_ped_key;
+uint8_t en_ped_kept;
+static float sn_acc, sn_f, sn_s, sn_av, sn_ref, sn_new, sn_env, sn_duck = 1.0f, sn_vol, sn_lo[2], sn_hi[2], sn_c, sn_h;
+static float sn_pl, sn_pr, sn_cl, sn_cr;
+static int32_t sn_ph, sn_since = SN_REST, sn_gap, sn_wait, sn_at, sn_all, sn_next;
+static uint8_t sn_st;                            /* 0 holding (or empty), 1 about to listen, 2 listening */
+static struct {
+    float pos, inc, gl, gr;
+    int32_t age;                                 /* (-1: none) */
+} sn_g[4] = {{0, 0, 0, 0, -1}, {0, 0, 0, 0, -1}, {0, 0, 0, 0, -1}, {0, 0, 0, 0, -1}};
+static void sn_listen(int32_t wait) { sn_st = 1, sn_wait = wait, sn_all = 0; }
+static inline void snail(float in, float *ol, float *or_)
+{
+    float f;
+    sn_acc += in;
+    if (++sn_ph >= 4) {
+        const float x = sn_acc * 0.25f, a = fm_fabsf(x);
+        float l = 0.0f, r = 0.0f;
+        int k;
+        sn_ph = 0, sn_acc = 0.0f;
+        sn_f += (a - sn_f) * (a > sn_f ? 0.3f : 0.003f);     /* the level, quick (30 ms down) and slow behind it */
+        sn_s += (sn_f - sn_s) * 0.0016f;
+        sn_av += (a - sn_av) * 0.0015f;                      /* (its mean over 60 ms: what the line is evened by) */
+        if (sn_since < SN_REST)
+            sn_since++;
+        if (sn_gap)
+            sn_gap--;
+        else if (sn_f > 1.5f * sn_s + 0.004f) {              /* a note begins */
+            if (!en_ped_kept && sn_st == 0 && sn_since >= SN_REST)
+                sn_listen(SN_WAIT);
+            else if (sn_st && !en_ped_kept && sn_all < SN_MOST - CL_LEN)
+                sn_st = 1, sn_wait = SN_WAIT;
+            sn_since = 0;
+            sn_gap = 660;
+        }
+        if (sn_st) {
+            sn_all++;
+            sn_duck -= sn_duck * 0.006f;                     /* (the old one steps back first) */
+            if (sn_st == 1) {
+                if (--sn_wait <= 0 && sn_duck < 0.01f)
+                    sn_st = 2, sn_at = 0, sn_new = 0.0f;
+            } else {
+                sn_duck = 0.0f;
+                cl_buf[sn_at] = s16(fm_clampf(x * SN_AVG / fm_maxf(sn_av, 0.0015f), -1.0f, 1.0f));
+                sn_new = fm_maxf(sn_new, sn_av);
+                if (++sn_at >= CL_LEN) {
+                    sn_st = 0;
+                    sn_ref = sn_new, sn_env = 1.0f;
+                }
+            }
+        } else if (sn_env > 0.0f)
+            sn_duck += (1.0f - sn_duck) * 0.0004f;           /* (in again over a quarter of a second) */
+        if (--sn_next <= 0) {                                /* a grain each quarter of a grain: four at a time */
+            sn_next = SN_GL / 4;
+            for (k = 0; k < 4 && sn_g[k].age >= 0; k++)
+                ;
+            if (k < 4 && sn_env > 0.0f) {
+                const float p = (cl_frand() * 1.2f + 0.4f) * (FM_PI / 4.0f);
+                sn_g[k].pos = (float)cl_irand(CL_LEN - SN_GL - 32);
+                sn_g[k].inc = 0.9985f + 0.003f * cl_frand();
+                sn_g[k].gl = fm_cosf(p), sn_g[k].gr = fm_sinf(p);
+                sn_g[k].age = 0;
+            }
+        }
+        for (k = 0; k < 4; k++)
+            if (sn_g[k].age >= 0) {
+                const int i = (int)sn_g[k].pos;
+                const float fr = sn_g[k].pos - (float)i;
+                float w = (float)sn_g[k].age * (2.0f / SN_GL), y;
+                w = w > 1.0f ? 2.0f - w : w;
+                w = w * w * (3.0f - 2.0f * w);
+                y = ((float)cl_buf[i] + (float)(cl_buf[i + 1] - cl_buf[i]) * fr) * w * (1.0f / 12000.0f);
+                l += y * sn_g[k].gl, r += y * sn_g[k].gr;
+                sn_g[k].pos += sn_g[k].inc;
+                if (++sn_g[k].age >= SN_GL)
+                    sn_g[k].age = -1;
+            }
+        sn_lo[0] += sn_c * (l - sn_lo[0]), sn_lo[1] += sn_c * (r - sn_lo[1]);          /* Tone: left, the top off .. */
+        sn_hi[0] += 0.3f * (sn_lo[0] - sn_hi[0]), sn_hi[1] += 0.3f * (sn_lo[1] - sn_hi[1]);
+        l = (sn_lo[0] - sn_h * sn_hi[0]) * sn_vol * sn_duck;                           /* .. right, the bottom out */
+        r = (sn_lo[1] - sn_h * sn_hi[1]) * sn_vol * sn_duck;
+        sn_pl = sn_cl, sn_pr = sn_cr;
+        sn_cl = l, sn_cr = r;
+    }
+    f = (float)sn_ph * 0.25f;
+    *ol = sn_pl + (sn_cl - sn_pl) * f;
+    *or_ = sn_pr + (sn_cr - sn_pr) * f;
+}
+static void snail_step(uint32_t n)               /* once a chunk: the keys, the knobs eased, the fade */
+{
+    const float t = (float)n * (1.0f / EN_SR), e = fm_minf(t / 0.05f, 1.0f), tone = (float)en_ped_k[2][2] * 0.02f;
+    const float hold = (float)en_ped_k[2][0] * 0.01f;
+    if (en_ped_key == 1)
+        en_ped_kept = 1, sn_listen(0);
+    else if (en_ped_key == 2) {
+        en_ped_kept = 0, sn_since = 0;           /* (it goes in a second; the next one after a rest) */
+        if (sn_st)
+            sn_st = 0, sn_env = 0.0f;
+        sn_env = fm_minf(sn_env, 0.9f);
+        en_ped_key = 3;
+    }
+    if (en_ped_key == 1)
+        en_ped_key = 0;
+    if (en_ped_key == 3) {                       /* letting go */
+        sn_env -= sn_env * fm_minf(t / 0.25f, 1.0f);
+        if (sn_env < 0.003f || sn_st)
+            en_ped_key = 0;
+    } else if (en_ped_k[2][1] < 100)             /* Fade: gone (60 dB) in 2 .. 40 s; 100, never */
+        sn_env -= sn_env * fm_minf(6.9f * t / (2.0f * fm_exp2f(0.0437f * (float)en_ped_k[2][1])), 1.0f);
+    if (sn_env < 0.0005f)
+        sn_env = 0.0f;
+    sn_vol += (hold * hold * sn_env * sn_ref * SN_OUT - sn_vol) * e;
+    sn_c += ((tone < 0.0f ? 0.08f + 0.77f * (1.0f + tone) * (1.0f + tone) : 0.85f) - sn_c) * e;
+    sn_h += ((tone > 0.0f ? 0.9f * tone : 0.0f) - sn_h) * e;
+    en_ped_wah = sn_env * (sn_st ? 0.0f : fm_minf(sn_duck * 1.1f, 1.0f));
+    sn_lo[0] = fm_flush(sn_lo[0]), sn_lo[1] = fm_flush(sn_lo[1]), sn_hi[0] = fm_flush(sn_hi[0]), sn_hi[1] = fm_flush(sn_hi[1]);
+    sn_f = fm_flush(sn_f), sn_s = fm_flush(sn_s), sn_av = fm_flush(sn_av);
+}
+#endif
+
 /* ------------------------------------------------------------ parameters --- */
 /* (1.3.0) an LFO synced to the bar, a sine from the grid's place, eased: the noise's (lfo_n), its rings' tone over a
  * bar, +-1 octave at 100. (BERLIN: the stabs' filter LFO, lfo_c, is gone; its name was the plate's modulation
@@ -6008,6 +6142,7 @@ void en_init(void)
     shm_stop();                                  /* (Shimmer out, its line from the top) */
 #ifdef AISLING_FX
     ped_reset();
+    sn_env = sn_vol = 0.0f, sn_st = 0, sn_since = SN_REST, en_ped_kept = en_ped_key = 0;
 #endif
     memset(pl_buf, 0, sizeof pl_buf);            /* (BERLIN) the plate and the diffusers quiet too: a reset rings with
                                                   * nothing that came before (the short lines clear themselves) */
@@ -9283,7 +9418,7 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
     uint32_t j;
     float epk;
 #ifdef AISLING_FX
-    const int ped = en_pedal != 0;               /* (a pedal: the piece's own echo, plate send and cloud stand aside) */
+    const int ped = en_pedal;                    /* (a pedal: the piece's own echo, plate send and cloud stand aside) */
     const float rg = ped ? 0.0f : rev_send * rev_in_gain, echo_send = ped ? 0.0f : echo_send_now();
 #else
     const float rg = rev_send * rev_in_gain;
@@ -9379,7 +9514,9 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
         if (dry_pl > 0.0f)                       /* Reverb, Wash, Shimmer: the dry into the plate */
             rin += (mixl[j] + mixr[j]) * dry_pl;
 #ifdef AISLING_FX
-        if (ped)                                 /* (the cloud's line listens, so Freeze has something to hold) */
+        if (ped == 2)
+            snail(ped_in[j], &cl, &cr);
+        else if (ped)                            /* (the cloud's line listens, so Freeze has something to hold) */
             cloud(ped_in[j] * 0.5f, &cl, &cr);
         else
 #endif
@@ -9404,8 +9541,10 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
                 if (shm_on)                      /* (Shimmer: the plate's last out, an octave up, back in) */
                     x += shimmer(0.5f * (pl_ol + pl_or), shm_g);
 #ifdef AISLING_FX
-                if (ped)
+                if (ped == 1)
                     x += undertoad(0.5f * (ped_x + ped_in[j])) * ped_g;
+                else if (ped)                    /* (Snail: a small room for what is played; its drone went in above) */
+                    x += 0.3f * 0.5f * (ped_x + ped_in[j]) * ped_g;
 #endif
                 reverb(x, &nl, &nr);
                 wl = 0.5f * (pl_ol + nl), wr = 0.5f * (pl_or + nr);
@@ -9413,8 +9552,13 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
             }
         }
         pl_back = 0.5f * (wl + wr);
-        cl *= 1.0f + 9.0f * fx_cf;               /* (Freeze: the held cloud brought forward) */
-        cr *= 1.0f + 9.0f * fx_cf;
+#ifdef AISLING_FX
+        if (ped != 2)                            /* (Snail's drone is not the cloud's) */
+#endif
+        {
+            cl *= 1.0f + 9.0f * fx_cf;           /* (Freeze: the held cloud brought forward) */
+            cr *= 1.0f + 9.0f * fx_cf;
+        }
         l = mixl[j] * dry + 1.2f * el + 1.1f * wl + 1.4f * cl;   /* (1.3.0: the Echoplex's taps out) */
         r = mixr[j] * dry + 1.2f * er + 1.1f * wr + 1.4f * cr;
         sd = 0.5f * (l - r);                     /* mono below ~80 Hz (the classics pass; was ~150): the side's lows
@@ -9497,7 +9641,9 @@ static void control(uint32_t n)                 /* once a chunk: the slow things
 #ifdef AISLING_FX
     if (en_pedal)
         ped_step(n);
-    pl_decay += ((en_frozen ? 0.9995f : en_pedal ? 0.6f + 0.0037f * (float)en_ped[1] : pl_decay_t) - pl_decay) * 0.002f;
+    if (en_pedal == 2)
+        snail_step(n);
+    pl_decay += ((en_frozen ? 0.9995f : en_pedal == 1 ? 0.6f + 0.0037f * (float)en_ped[1] : en_pedal ? 0.85f : pl_decay_t) - pl_decay) * 0.002f;
 #else
     pl_decay += ((en_frozen ? 0.9995f : pl_decay_t) - pl_decay) * 0.002f;
 #endif

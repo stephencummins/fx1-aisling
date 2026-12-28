@@ -260,13 +260,16 @@ static uint8_t fx_card_wait;
 static uint32_t fx_card_t;
 /* a pedal's knobs in place of HOME's while it is in use */
 #define NPED EN_NPED
-static const char *const PED_NAME[NPED] = {"FX-1", "Undertoad"};
-static const char *const PED_LABEL[4] = {"Sink", "Decay", "Wah", "Dry"};
-static const char *const PED_HELP[4] = {"How far the tail sinks: 100, an octave", "How long the tail rings",
-                                        "Left rocks slowly, right by the pluck", "The sound itself; 0 is all wet"};
+static const char *const PED_NAME[NPED] = {"FX-1", "Undertoad", "Snail"};
+static const char *const PED_LABEL[NPED][4] = {{0}, {"Sink", "Decay", "Wah", "Dry"}, {"Hold", "Fade", "Tone", "Dry"}};
+static const char *const PED_HELP[NPED][4] = {{0},
+    {"How far the tail sinks: 100, an octave", "How long the tail rings",
+     "Left rocks slowly, right by the pluck", "The sound itself; 0 is all wet"},
+    {"How loud the held chord is", "How long it lasts; 100, for ever",
+     "Left darker, right thin and bright", "The sound itself; 0, the drone alone"}};
 static int view_knob(int v, int i) { return v == V_DUB && en_pedal ? K_PED0 + i : VIEW_KNOB[v][i]; }
-static const char *knob_label(int v, int i) { return v == V_DUB && en_pedal ? PED_LABEL[i] : KNOB_LABEL[v][i]; }
-static const char *knob_help(int v, int i) { return v == V_DUB && en_pedal ? PED_HELP[i] : KNOB_HELP[v][i]; }
+static const char *knob_label(int v, int i) { return v == V_DUB && en_pedal ? PED_LABEL[en_pedal][i] : KNOB_LABEL[v][i]; }
+static const char *knob_help(int v, int i) { return v == V_DUB && en_pedal ? PED_HELP[en_pedal][i] : KNOB_HELP[v][i]; }
 #else
 #define view_knob(v, i) VIEW_KNOB[v][i]
 #define knob_label(v, i) KNOB_LABEL[v][i]
@@ -704,7 +707,7 @@ static const char *knob_name(int k)
     if (k == K_FXIN)
         return "Input";
     if (k >= K_PED0 && k <= K_PED3)
-        return PED_LABEL[k - K_PED0];
+        return en_pedal ? PED_LABEL[en_pedal][k - K_PED0] : "";
 #endif
     return k == K_LEDS ? "Lights" : k == K_CPU ? "CPU" : k == K_SLOT ? "Slot" : k == K_CQ ? "Chord" : k == K_CX ? "Type"
          : k == K_LANE ? "Lane" : k == K_LCH ? "Chance" : k == K_FILTER ? "Filter" : k == K_DUB ? "Wet"
@@ -777,7 +780,7 @@ static void knob_text(int k, char *b)
             b[0] = 'O', b[1] = 'f', b[2] = 'f', b[3] = 0;
 #ifdef AISLING_FX
     } else if (k == K_FXDRY || (k >= K_PED0 && k <= K_PED3)) {
-        if (k == K_PED2 && v == 0) {
+        if (k == K_PED2 && v == 0 && en_pedal == 1) {
             *b++ = 'O', *b++ = 'f', *b++ = 'f', *b = 0;
             return;
         }
@@ -1021,6 +1024,15 @@ static void mac_home(void)                       /* (the user, 2026-10-28) a pie
     }
 }
 
+#ifdef AISLING_FX
+static void ped_pick(int p)                      /* a pedal, by PRESETS or by its key */
+{
+    en_pedal = p;
+    project_pedal();
+    ui.dirty = 1;
+    say_as("PEDAL", PED_NAME[p], 0);             /* (no card: a pedal has its name on its face) */
+}
+#endif
 static void set_piece(int i)                    /* the piece playing kept as it is; piece i as it was left */
 {
     mac_home();
@@ -1896,6 +1908,13 @@ static void midi_in(void)
         }
         else if ((st & 0xF0u) == 0xB0u)
             cc_in((int)n, (int)v);               /* (1.2) */
+#ifdef AISLING_FX
+        else if ((st & 0xF0u) == 0xC0u) {        /* (FX-1: program change 0, 1 ..: a pedal) */
+            if (n < NPED - 1u && (int)n + 1 != en_pedal)
+                ped_pick((int)n + 1);
+            ui.act_t = plat_ms();
+        }
+#else
         else if ((st & 0xF0u) == 0xC0u && n < NPIECES * (pack_have() ? 2u : 1u)) {   /* (packs: 8-15 the pack's) */   /* (1.1, Penumbra's idea) program change 0-7, any
                                                   * channel: that piece, as PRESET turned to it. The one playing:
                                                   * nothing (a DAW sends it at every clip's start; not grown again) */
@@ -1903,6 +1922,7 @@ static void midi_in(void)
                 set_piece_bank((int)n / NPIECES, (int)n % NPIECES);
             ui.act_t = plat_ms();                /* (a touch, as a note: the sleep timer waits) */
         }
+#endif
     }
 }
 
@@ -2401,9 +2421,20 @@ static void input(void)
                 int st;
                 for (st = 0; st < 16 && STEP_KEY[st] != i; st++)
                     ;
+#ifdef AISLING_FX                                /* (FX-1: a white key a pedal; the top two, Snail's: let go, catch) */
+                if (st < 16 && down) {
+                    if (st < NPED - 1)
+                        ped_pick(st + 1);
+                    else if (en_pedal == 2 && st >= 14) {
+                        en_ped_key = st == 15 ? 1 : 2;
+                        say(st == 15 ? "CAUGHT" : "LET GO", 0);
+                    }
+                }
+#else
                 if (st < 16 && down)
                     en_lead_key(st, 1);          /* (its release sent above) */
-                else if (down && black_of(i) >= 0) {   /* the black keys: their effects (spec 13) */
+#endif
+                if (st >= 16 && down && black_of(i) >= 0) {   /* the black keys: their effects (spec 13) */
                     black_set(black_of(i), 1);
                     say(BLACK_NAME[black_of(i)], 0);
                 }
@@ -2447,20 +2478,8 @@ static void input(void)
         ui.turn_t = plat_ms();
     }
     if ((e = plat_enc(EN_PRESET)) != 0) {
-#ifdef AISLING_FX                                /* (FX-1: the eight pieces' rooms, then the pedals, in one round) */
-        const int rooms = NPIECES * (pack_have() ? 2 : 1), all = rooms + NPED - 1, d = e < 0 ? -1 : 1;
-        int at = en_pedal ? rooms + en_pedal - 1 : proj.piece + NPIECES * bank, n;
-        for (n = e < 0 ? -(int)e : (int)e; n > 0; n--)
-            do                                   /* (a place the pack left empty is passed over, as in set_piece_ring) */
-                at = (at + d + all) % all;
-            while (at < rooms && piece_empty(at / NPIECES, at % NPIECES));
-        en_pedal = at >= rooms ? at - rooms + 1 : 0;
-        project_pedal();
-        ui.dirty = 1;
-        if (en_pedal) {
-            say_as("PEDAL", PED_NAME[en_pedal], 0);   /* (no card: a pedal has its name on its face) */
-        } else
-            set_piece_bank(at / NPIECES, at % NPIECES);
+#ifdef AISLING_FX                                /* (FX-1: the pedals, round and round) */
+        ped_pick(((en_pedal - 1 + (int)(e % (NPED - 1))) + NPED - 1) % (NPED - 1) + 1);
 #else
         set_piece_ring((int)e);
 #endif
@@ -2472,7 +2491,7 @@ static void input(void)
 #ifdef AISLING_FX
         if (en_pedal) {                        /* (a pedal: its four knobs as it came; the piece under it stays) */
             for (i = 0; i < 4; i++)
-                en_ped[i] = EN_PED_DEF[i];
+                en_ped[i] = EN_PED_DEF[en_pedal][i];
             project_pedal();
             ui.dirty = 1;
             say("RESET", PED_NAME[en_pedal]);
@@ -2901,8 +2920,8 @@ static void draw_header(void)
         {
             const char *nm = en_pedal ? PED_NAME[en_pedal] : "AISLING FX-1";
             w = text_w(&FONT_B, nm) + 12;
-            cv_round(4, 4, w, 20, 6, en_pedal ? RGB(200, 232, 218) : K_TEXT);   /* (a pedal: its panel's colours) */
-            cv_text(10, 6, &FONT_B, nm, en_pedal ? RGB(38, 72, 66) : K_BG);
+            cv_round(4, 4, w, 20, 6, en_pedal == 1 ? RGB(200, 232, 218) : en_pedal ? RGB(250, 216, 206) : K_TEXT);   /* (a pedal: its panel's colours) */
+            cv_text(10, 6, &FONT_B, nm, en_pedal == 1 ? RGB(38, 72, 66) : en_pedal ? RGB(92, 54, 88) : K_BG);
         }
 #else
         w = text_w(&FONT_B, piece_name(proj.piece)) + 12;   /* the piece, in a coral tag */
@@ -4390,12 +4409,23 @@ static void draw_fx(uint32_t now)
 #define PED_FACE (en_pedal && ui.view == V_DUB && !ui.perf)
 /* its own colours, by night and by day alike: soft ones on a light panel, 0xRRGGBB, shaded and dithered to the screen's
  * 565 so a gradient has no bands */
-#define PED_INK RGB(38, 72, 66)
-#define PED_HOT RGB(196, 78, 62)                 /* the knob being turned */
-#define PED_LIT RGB(66, 152, 126)
-#define PED_OFF RGB(158, 200, 186)
-#define PED_TOP 0xDDF3E4
-#define PED_BOT 0xB4DCD0
+static const struct {
+    uint32_t top, bot;
+    uint16_t ink, hot, lit, off, edge, well, wel2, in, in2;
+} PED_SKIN[NPED] = {
+    {0},
+    {0xDDF3E4, 0xB4DCD0, RGB(38, 72, 66), RGB(196, 78, 62), RGB(66, 152, 126), RGB(158, 200, 186), RGB(240, 252, 244),
+     RGB(150, 194, 180), RGB(168, 208, 195), RGB(98, 184, 152), RGB(244, 160, 128)},
+    {0xFFF0E2, 0xF2CBC4, RGB(92, 54, 88), RGB(206, 74, 74), RGB(176, 96, 156), RGB(226, 190, 192), RGB(255, 250, 244),
+     RGB(222, 180, 182), RGB(234, 196, 196), RGB(228, 142, 122), RGB(172, 124, 206)},
+};
+#define PED_S PED_SKIN[en_pedal]
+#define PED_INK PED_S.ink
+#define PED_HOT PED_S.hot                        /* the knob being turned */
+#define PED_LIT PED_S.lit
+#define PED_OFF PED_S.off
+#define PED_TOP PED_S.top
+#define PED_BOT PED_S.bot
 static uint16_t ped_col(uint32_t a, uint32_t b, int32_t k, int32_t x, int32_t y)   /* a -> b by k (0..256), at a pixel */
 {
     static const uint8_t BAYER[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
@@ -4423,7 +4453,7 @@ static void ped_panel(int32_t top)               /* the panel behind it all, lig
         for (j = 0; j < 4; j++)
             c[j] = ped_col(PED_TOP, PED_BOT, s * 256 / 208, j, y);
         for (x = 3 + in; x < 237 - in; x++)
-            cv_pset(x, y, s == 0 ? RGB(240, 252, 244) : c[x & 3]);
+            cv_pset(x, y, s == 0 ? PED_S.edge : c[x & 3]);
     }
 }
 static void ped_glow(int32_t cx, int32_t cy, float rx, float ry, uint16_t c, float a)   /* a soft patch, fading to nothing */
@@ -4487,8 +4517,8 @@ static void ped_meter(int32_t x, const char *name, float v, uint16_t c)
 {
     const int32_t x0 = x + 28, w = (int32_t)(fm_clampf(v, 0.0f, 1.0f) * 70.0f);
     cv_text(x, 119, &FONT_XS, name, PED_INK);
-    cv_round(x0, 123, 70, 8, 3, RGB(150, 194, 180));
-    cv_round(x0, 124, 70, 7, 3, RGB(168, 208, 195));
+    cv_round(x0, 123, 70, 8, 3, PED_S.well);
+    cv_round(x0, 124, 70, 7, 3, PED_S.wel2);
     if (w > 4) {
         cv_round(x0, 123, w, 8, 3, c);
         cv_rect(x0 + 3, 124, w - 6, 2, mix(c, C_WHITE, 7));   /* (a shine along it) */
@@ -4515,19 +4545,22 @@ static void draw_ped(uint32_t now)
         const int32_t cx = 34 + i * 57 + (i > 1);
         const int hot = now < ui.touch_until && ui.touched == i, c = i == 2, v = en_ped[i];
         char t[16];
-        caps(t, PED_LABEL[i], sizeof t);
+        caps(t, PED_LABEL[en_pedal][i], sizeof t);
         text_c(cx, 5, &FONT_B, t, hot ? PED_HOT : PED_INK);
         ped_dial(cx, 49, c ? (float)(v + 50) * 0.01f : (float)v * 0.01f, c, hot);
-        if (c && !v)
+        if (c && !v && en_pedal == 1)
             t[0] = 'O', t[1] = 'F', t[2] = 'F', t[3] = 0;
         else
             itoa_u((uint32_t)(v < 0 ? -v : v), t);
         text_c(cx, 76, &FONT_C, t, hot ? PED_HOT : PED_INK);
         if (c && v)                              /* (which way the wah goes, in a word: no minus sign to miss) */
-            text_c(cx, 97, &FONT_XS, v < 0 ? "ROCK" : "PLUCK", PED_INK);
+            text_c(cx, 97, &FONT_XS, en_pedal == 1 ? v < 0 ? "ROCK" : "PLUCK" : v < 0 ? "DARK" : "BRIGHT", PED_INK);
     }
-    ped_meter(14, "IN", in, l >= 0.99f ? PED_HOT : RGB(98, 184, 152));
-    ped_meter(128, "WAH", en_ped[2] ? en_ped_wah : 0.0f, RGB(244, 160, 128));
+    ped_meter(14, "IN", in, l >= 0.99f ? PED_HOT : PED_S.in);
+    if (en_pedal == 1)
+        ped_meter(128, "WAH", en_ped[2] ? en_ped_wah : 0.0f, PED_S.in2);
+    else
+        ped_meter(122, "HOLD", en_ped_wah, PED_S.in2);
     draw_oct(now);
     draw_card(now);
     draw_flash(now);
@@ -4551,35 +4584,12 @@ static void ped_lens(int32_t cx, int32_t cy, int32_t turn)
     ped_glow(cx + 1, cy + 6, 6.0f, 4.0f, RGB(120, 90, 160), 0.35f);          /* (the glass: darker low, a shine high) */
     ped_glow(cx - 2, cy - 4, 4.0f, 3.0f, C_WHITE, 1.0f);
 }
-static void draw_ped_foot(void)                  /* .. and its foot, where the knob strip is */
+static void ped_toad(uint32_t trip)              /* Undertoad's name and picture */
 {
-    static const char *const ST[3] = {"NO COMPUTER OR SOUND CARD", "NO SOUND SENT YET", "WAITING FOR SOUND"};
-    const uint32_t now = plat_ms();
-    const int hot = now < ui.touch_until && ui.touched >= 0 && ui.touched < 4;
-    struct plat_fx s;
-    char t[48];
-    uint32_t h;
-    int32_t x, i, tx;                            /* (tx: where its O starts) */
-    static uint32_t trip, trip_t;                /* (the glasses turn while something is played, four steps a second) */
-    int live;
-    plat_fx(&s);
-    live = s.state >= 3u;
-    if (now - trip_t >= 250u) {
-        trip_t = now;
-        if (live && fm_maxf(en_fx_level[0], en_fx_level[1]) > 0.02f)
-            trip = (trip + 1u) % 12u;
-    }
-    h = hash(hash(0x464F4F54u, (uint32_t)en_pedal | s.state << 4 | s.card << 8 | (uint32_t)(hot ? ui.touched + 1 : 0) << 16),
-             (uint32_t)K_BG | (uint32_t)K_EIRE << 16);
-    h = hash(h, trip);
-    if (h == ui.sig[2])
-        return;
-    ui.sig[2] = h;
-    cv_begin(240, KNB_H, K_BG);
-    ped_panel(143);
+    const int32_t tx = 7 + text_w(&FONT_UL, "UNDERT");   /* where its O starts */
+    int32_t x, i;
     /* UNDERTOAD, one word in one hand. The toad's head is behind its last three letters, up to its chin in the water:
      * the O and the D frame its glasses, the A is its front legs, webbed at the foot */
-    tx = 7 + text_w(&FONT_UL, "UNDERT");
     ped_glow(tx + 38, 34, 56.0f, 20.0f, PED_INK, 0.4f);
     for (i = 1; i >= 0; i--) {                   /* the head, an edge round it first: two eye bumps, wide cheeks */
         const uint32_t hi = i ? 0x5C9C74 : 0xE4FAB8, lo = i ? 0x3F7C66 : 0x8CD096;
@@ -4616,13 +4626,80 @@ static void draw_ped_foot(void)                  /* .. and its foot, where the k
             disc(fx + k, 29.0f + 0.7f * k, 0.8f, PED_INK);
         }
     }
-    if (!hot) {                                  /* the lamp, lit while sound arrives (away while a knob's words are up) */
+}
+static void ped_snail(uint32_t trip)             /* Snail's: the word rides on its back, its long foot under all five
+                                                  * letters; the shell winds round while it carries something */
+{
+    const uint16_t skin = RGB(250, 206, 168), edge = RGB(168, 108, 116);
+    const int32_t sx = 166, sy = 23;
+    int32_t i, k;
+    ped_glow(118, 43, 112.0f, 7.0f, PED_INK, 0.35f);                         /* (its shadow) */
+    for (k = 1; k >= 0; k--) {                   /* the foot, an edge round it first: a thin tail, thicker to the neck */
+        const uint16_t c = k ? edge : skin;
+        for (i = 10; i <= 212; i++) {
+            const float u = (float)(i - 10) * (1.0f / 202.0f), h = 1.2f + 4.3f * fm_minf(u * 1.6f, 1.0f);
+            disc((float)i, 41.5f - h * 0.6f, h + (k ? 1.0f : 0.0f), c);
+        }
+        for (i = 0; i <= 14; i++)                /* the neck, up to the head */
+            disc(207.0f + 0.5f * (float)i, 38.0f - 1.0f * (float)i, 6.2f + (k ? 1.0f : 0.0f), c);
+        for (i = 0; i <= 12; i++) {              /* two eyes on stalks */
+            disc(211.0f - 0.25f * (float)i, 21.0f - (float)i, 1.0f + (k ? 0.9f : 0.0f), c);
+            disc(217.0f + 0.35f * (float)i, 21.0f - (float)i, 1.0f + (k ? 0.9f : 0.0f), c);
+        }
+    }
+    ped_ball(208, 9, 4, 4, 0xFFFFFF, 0xE8D4E8);
+    ped_ball(221, 9, 4, 4, 0xFFFFFF, 0xE8D4E8);
+    disc(209.0f, 9.5f, 1.6f, PED_INK);
+    disc(222.0f, 9.5f, 1.6f, PED_INK);
+    ped_glow(212, 29, 5.0f, 3.5f, RGB(255, 132, 132), 0.8f);                 /* (blushing) */
+    for (i = 0; i < 7; i++)                      /* a small smile */
+        cv_rect(214 + i, 27 + (int32_t)("1222210"[i] - '0'), 1, 1, PED_INK);
+    ped_ball(sx, sy, 24, 23, 0x9C6690, 0x7C4C7C);                            /* the shell: its edge, then the ball */
+    ped_ball(sx, sy, 23, 22, 0xFFD9E2, 0xB98AD8);
+    for (i = 6; i < 128; i++) {                  /* its winding, drawn out from the middle */
+        const float a = (float)i * 0.13f, r = 1.28f * a, th = a + (float)trip * (FM_TWO_PI / 12.0f);
+        disc((float)sx + r * fm_cosf(th), (float)sy + 0.95f * r * fm_sinf(th), 1.2f, RGB(142, 92, 156));
+    }
+    ped_glow(sx - 8, sy - 10, 9.0f, 6.0f, C_WHITE, 0.7f);
+    cv_text(26, 7, &FONT_UL, "SNAIL", RGB(226, 176, 180));
+    cv_text(24, 4, &FONT_UL, "SNAIL", PED_INK);
+}
+static void draw_ped_foot(void)                  /* .. and its foot, where the knob strip is */
+{
+    static const char *const ST[3] = {"NO COMPUTER OR SOUND CARD", "NO SOUND SENT YET", "WAITING FOR SOUND"};
+    const uint32_t now = plat_ms();
+    const int hot = now < ui.touch_until && ui.touched >= 0 && ui.touched < 4;
+    struct plat_fx s;
+    char t[48];
+    uint32_t h;
+    static uint32_t trip, trip_t;                /* (the glasses turn while something is played, four steps a second) */
+    int live;
+    plat_fx(&s);
+    live = s.state >= 3u;
+    if (now - trip_t >= 250u) {
+        trip_t = now;
+        if (en_pedal == 2 ? en_ped_wah > 0.02f : live && fm_maxf(en_fx_level[0], en_fx_level[1]) > 0.02f)
+            trip = (trip + 1u) % 12u;
+    }
+    h = hash(hash(0x464F4F54u, (uint32_t)en_pedal | s.state << 4 | s.card << 8 | (uint32_t)(hot ? ui.touched + 1 : 0) << 16),
+             (uint32_t)K_BG | (uint32_t)K_EIRE << 16);
+    h = hash(h, trip);
+    if (h == ui.sig[2])
+        return;
+    ui.sig[2] = h;
+    cv_begin(240, KNB_H, K_BG);
+    ped_panel(143);
+    if (en_pedal == 1)
+        ped_toad(trip);
+    else
+        ped_snail(trip);
+    if (!hot && en_pedal == 1) {                 /* the lamp (Snail's shell turns instead), lit while sound arrives (away while a knob's words are up) */
         if (live)
             ped_glow(219, 51, 13.0f, 13.0f, RGB(255, 186, 140), 0.9f);
         ped_ball(219, 51, 6, 6, live ? 0xFFF0D8 : 0xD6E4DA, live ? 0xF2966E : 0x9DBDB0);
     }
     if (hot)
-        caps(t, PED_HELP[ui.touched], sizeof t);
+        caps(t, PED_HELP[en_pedal][ui.touched], sizeof t);
     text_c(120, 46, &FONT_XS, hot ? t : live ? "PRESETS: CHANGE PEDAL" : s.card && s.state < 3u ? ST[2] : ST[s.state > 2u ? 2u : s.state],
            hot || live ? PED_INK : PED_HOT);
     cv_blit(0, KNB_Y);
@@ -5089,8 +5166,15 @@ static void leds(void)
         const int d = en_lead_deg;
         (void)ap;
         int bk;
+#ifdef AISLING_FX
+        (void)d;
+        k |= 1u << STEP_KEY[en_pedal - 1];       /* (the pedal in use; Snail's two, while they have something to do) */
+        if (en_pedal == 2)
+            k |= (en_ped_kept ? 0u : 1u << STEP_KEY[15]) | (en_ped_wah > 0.01f ? 1u << STEP_KEY[14] : 0u);
+#else
         if (d >= 0 && d < 16)
             k |= 1u << STEP_KEY[d];
+#endif
         for (bk = 0; bk < NBLACK; bk++)          /* (the user: the black keys lit, the effects apart from the Lead's
                                                   * white keys; one dark while its effect is held, as PERFORM's moves) */
             if (!(BLACK_DO[bk] >= 100 ? ui.mv & (BLACK_DO[bk] - 100) : ui.bfx >> BLACK_DO[bk] & 1u))

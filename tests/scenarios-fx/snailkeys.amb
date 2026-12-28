@@ -1,0 +1,20 @@
+# (AISLING FX-1) Snail, with a harp playing (AMB_FXRAW): it catches by itself; the top white key catches and keeps, the
+# one below lets go.
+wait 300
+tapkey w1
+wait 4000
+expect pedal 2
+expect pedkept 0
+tapkey w14
+wait 2500
+expect pedheld 0
+tapkey w15
+wait 200
+expect pedkept 1
+wait 3500
+expect pedheld 100
+wait 3000
+expect pedheld 100
+tapkey w14
+wait 200
+expect pedkept 0

@@ -979,6 +979,10 @@ static int expect(const char *what, const char *val)
         got = plat_fx_is_card();
     else if (!strcmp(what, "pedal"))              /* (FX-1) the pedal in use; pedN: its knob N (0 .. 3) */
         got = en_pedal;
+    else if (!strcmp(what, "pedheld"))            /* (Snail) what it holds, 0 .. 100 */
+        got = (int)(en_ped_wah * 100.0f + 0.5f);
+    else if (!strcmp(what, "pedkept"))
+        got = en_ped_kept;
     else if (!strncmp(what, "ped", 3))
         got = en_ped[atoi(what + 3) & 3];
 #endif
@@ -1621,8 +1625,10 @@ int main(int argc, char **argv)
         else if (!strcmp(cmd, "reboot")) {
             memset(&proj, 0, sizeof proj);
 #ifdef AISLING_FX
-            en_pedal = 0;                         /* (RAM goes too) */
-            memcpy(en_ped, (const int[4]){75, 80, 38, 100}, sizeof en_ped);
+            int pk;                               /* (RAM goes too) */
+            en_pedal = 0;
+            for (pk = 0; pk < 4 * EN_NPED; pk++)
+                en_ped_k[pk / 4][pk % 4] = EN_PED_DEF[pk / 4][pk % 4];
 #endif
             boot();
         } else if (!strcmp(cmd, "listen")) {

@@ -1,10 +1,9 @@
-# (AISLING FX-1) the pedal and its knobs come back after the power goes, GLO held puts its knobs back as they came,
-# and a piece picked after it is what comes back next.
+# (AISLING FX-1) each pedal's knobs are its own, and come back with the pedal after the power goes; GLO held puts the
+# knobs of the one in use back as they came, and no other's.
 wait 1500
-expect pedal 0
-spin PRESET 8
-wait 300
 expect pedal 1
+expect piece 7
+expect ped0 75
 expect ped2 38
 spin K1 -200
 spin K3 -200
@@ -14,6 +13,15 @@ wait 300
 expect ped0 0
 expect ped2 -50
 expect dirty 1
+spin PRESET 1
+wait 300
+expect pedal 2
+expect ped0 70
+expect ped1 100
+expect ped2 0
+spin K2 -200
+wait 300
+expect ped1 0
 press GLO
 wait 800
 release GLO
@@ -21,6 +29,13 @@ wait 300
 expect dirty 0
 reboot
 wait 1500
+expect pedal 2
+expect ped0 70
+expect ped1 0
+expect ped2 0
+expect ped3 100
+spin PRESET 1
+wait 300
 expect pedal 1
 expect ped0 0
 expect ped1 80
@@ -32,15 +47,6 @@ release GLO
 wait 300
 expect ped0 75
 expect ped2 38
-spin PRESET -1
+spin PRESET 1
 wait 300
-expect pedal 0
-expect piece 7
-press GLO
-wait 800
-release GLO
-wait 300
-reboot
-wait 1500
-expect pedal 0
-expect piece 7
+expect ped1 0
