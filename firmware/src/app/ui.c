@@ -4720,72 +4720,72 @@ static void ped_toad(uint32_t trip)              /* Undertoad's name and picture
         }
     }
 }
-static void ped_snail(uint32_t trip)             /* Snailmale's: he and his name on one long skateboard, in shades and
-                                                  * headphones; shell and wheels turn while he carries something */
+static void ped_snail(uint32_t trip)             /* Snailmale's: his name, and he, dead serious, at speed on a skateboard, the
+                                                  * shades on his eyestalks; shell, wheels, lines and clouds move while
+                                                  * he carries something */
 {
-    const uint16_t skin = RGB(250, 206, 168), edge = RGB(150, 92, 108), can = RGB(132, 214, 196), dark = RGB(62, 118, 122);
-    const int32_t sx = 172, sy = 19, hx = 211, hy = 25;
+    static const uint8_t LINE[6][3] = {{35, 22, 58}, {39, 46, 62}, {43, 26, 44}, {9, 147, 9}, {17, 149, 7}, {25, 147, 9}};   /* y, x, length */
+    const uint16_t skin = RGB(250, 206, 168), edge = RGB(150, 92, 108);
+    const int32_t sx = 177, sy = 20, hx = 214, hy = 26;
     const float roll = (float)trip * (FM_TWO_PI / 12.0f);
     int32_t i, k;
-    ped_glow(120, 47, 112.0f, 5.0f, PED_INK, 0.4f);                          /* (the board's shadow) */
-    for (k = 1; k >= 0; k--) {                   /* the snail, an edge round him first: tail, neck, head, two stalks */
+    for (k = 0; k < 6; k++) {                    /* the lines of his speed, behind him */
+        const int32_t x = LINE[k][1] - (k < 3 ? (int32_t)((trip * 2u + (uint32_t)k * 3u) % 12u) : (int32_t)((trip + (uint32_t)k) & 1u));
+        cv_rect(x, LINE[k][0], LINE[k][2], 2, RGB(176, 104, 138));
+    }
+    for (k = 0; k < 3; k++) {                    /* .. and little clouds off his back wheel, smaller as they fall behind */
+        const float u = (float)((trip + (uint32_t)k * 4u) % 12u) / 12.0f, r = 5.2f - 3.0f * u, x = 150.0f - 42.0f * u, y = 41.0f - 2.0f * u;
+        for (i = 1; i >= 0; i--) {
+            const uint16_t c = i ? RGB(196, 132, 160) : RGB(255, 250, 246);
+            disc(x, y - 0.35f * r, r + (float)i, c);
+            disc(x - 0.95f * r, y + 0.2f * r, 0.7f * r + (float)i, c);
+            disc(x + 0.95f * r, y + 0.2f * r, 0.7f * r + (float)i, c);
+        }
+    }
+    ped_glow(196, 47, 42.0f, 4.0f, PED_INK, 0.4f);                           /* (the board's shadow) */
+    for (k = 1; k >= 0; k--) {                   /* the snail, an edge round him first: tail, neck, two stalks */
         const uint16_t c = k ? edge : skin;
         const float e = k ? 1.0f : 0.0f;
-        for (i = 148; i <= 208; i++)
-            disc((float)i, 34.5f - 0.04f * (float)(i - 148), 1.2f + 2.6f * fm_minf((float)(i - 148) * 0.04f, 1.0f) + e, c);
+        for (i = 157; i <= 210; i++)
+            disc((float)i, 34.0f - 0.04f * (float)(i - 157), 1.2f + 2.4f * fm_minf((float)(i - 157) * 0.05f, 1.0f) + e, c);
         for (i = 0; i <= 8; i++)
-            disc(203.0f + (float)i, 32.0f - 0.8f * (float)i, 5.0f + e, c);
+            disc(206.0f + (float)i, 32.0f - 0.7f * (float)i, 4.6f + e, c);
         for (i = 0; i <= 12; i++) {
-            disc(207.0f - 0.45f * (float)i, 16.0f - (float)i, 1.3f + e, c);
-            disc(215.0f + 0.45f * (float)i, 16.0f - (float)i, 1.3f + e, c);
+            disc(210.5f - 0.35f * (float)i, 20.0f - (float)i, 1.5f + e, c);
+            disc(217.5f + 0.35f * (float)i, 20.0f - (float)i, 1.5f + e, c);
         }
-        disc(201.6f, 4.0f, 2.8f + e, c);
-        disc(220.4f, 4.0f, 2.8f + e, c);
     }
-    for (k = 1; k >= 0; k--)                     /* the headphones' band, over the top of his head */
-        for (i = 0; i <= 32; i++) {
-            const float a = FM_TWO_PI * 0.5f * (float)i / 32.0f;
-            disc((float)hx + 12.5f * fm_cosf(a), (float)hy - 13.0f * fm_sinf(a), k ? 2.3f : 1.3f, k ? dark : can);
+    ped_ball(hx, hy, 11, 9, 0x965C6C, 0x965C6C);
+    ped_ball(hx, hy, 10, 8, 0xFFE2C4, 0xF2B898);
+    cv_rect(hx - 4, hy + 3, 9, 2, PED_INK);      /* a straight mouth, its ends down */
+    cv_rect(hx - 5, hy + 4, 2, 2, PED_INK);
+    cv_rect(hx + 4, hy + 4, 2, 2, PED_INK);
+    for (k = 0; k < 2; k++) {                    /* the shades, on the stalks: two lenses, frowning, a slanting shine */
+        for (i = 0; i < 12; i++) {               /* (i: from the outside in) */
+            const int32_t x = k ? hx + 13 - i : hx - 13 + i, y0 = 3 + i / 3, y1 = 14 - (i == 0 || i == 11 ? 3 : i == 1 || i == 10 ? 1 : 0);
+            cv_rect(x, y0, 1, y1 - y0, PED_INK);
         }
-    ped_ball(hx, hy, 11, 10, 0x965C6C, 0x965C6C);
-    ped_ball(hx, hy, 10, 9, 0xFFE2C4, 0xF2B898);
-    for (k = 0; k < 2; k++) {                    /* .. and its cups */
-        const int32_t x = k ? hx + 12 : hx - 12;
-        ped_ball(x, hy, 4, 6, 0x3E767A, 0x3E767A);
-        ped_ball(x, hy, 3, 5, 0xC8F6E6, 0x6CC0B0);
-    }
-    ped_glow(hx - 6, hy + 4, 4.0f, 3.0f, RGB(255, 132, 132), 0.8f);
-    ped_glow(hx + 6, hy + 4, 4.0f, 3.0f, RGB(255, 132, 132), 0.8f);
-    for (i = 0; i < 9; i++)                      /* a lopsided grin */
-        cv_rect(hx - 4 + i, hy + 2 + (int32_t)("233333210"[i] - '0'), 1, 2, PED_INK);
-    cv_rect(hx - 10, 18, 21, 2, PED_INK);        /* the shades: a bar, two lenses, a slanting shine */
-    for (k = 0; k < 2; k++) {
-        const int32_t x = k ? hx + 1 : hx - 9;
-        cv_round(x, 18, 9, 8, 3, PED_INK);
-        cv_rect(x, 18, 9, 3, PED_INK);
         for (i = 0; i < 4; i++)
-            cv_rect(x + 4 - i, 20 + i, 2, 1, RGB(214, 160, 238));
+            cv_rect((k ? hx + 8 : hx - 7) - i, 7 + i, 2, 1, RGB(214, 160, 238));
     }
-    ped_ball(sx, sy, 18, 17, 0x9C6690, 0x7C4C7C);                            /* the shell: its edge, then the ball */
-    ped_ball(sx, sy, 17, 16, 0xFFD9E2, 0xB98AD8);
-    for (i = 6; i < 104; i++) {                  /* its winding, drawn out from the middle */
+    cv_rect(hx - 2, 7, 5, 2, PED_INK);           /* (the bridge) */
+    ped_ball(sx, sy, 17, 16, 0x9C6690, 0x7C4C7C);                            /* the shell: its edge, then the ball */
+    ped_ball(sx, sy, 16, 15, 0xFFD9E2, 0xB98AD8);
+    for (i = 6; i < 98; i++) {                   /* its winding, drawn out from the middle */
         const float a = (float)i * 0.13f, r = 1.16f * a, th = a + roll;
         disc((float)sx + r * fm_cosf(th), (float)sy + 0.95f * r * fm_sinf(th), 1.1f, RGB(142, 92, 156));
     }
-    ped_glow(sx - 6, sy - 8, 7.0f, 5.0f, C_WHITE, 0.7f);
-    for (i = 6; i <= 234; i++) {                 /* the board: long and level, kicked up at both ends */
-        const float u = i < 20 ? (float)(20 - i) : i > 220 ? (float)(i - 220) : 0.0f, y = 39.0f - 0.03f * u * u;
-        disc((float)i, y, 2.6f, PED_INK);
-    }
-    for (i = 7; i <= 233; i++) {
-        const float u = i < 20 ? (float)(20 - i) : i > 220 ? (float)(i - 220) : 0.0f, y = 39.0f - 0.03f * u * u;
-        disc((float)i, y + 0.4f, 1.1f, RGB(255, 190, 112));
-    }
-    for (k = 0; k < 4; k++) {                    /* four wheels, a spot on each to see them go round */
-        const int32_t x = k < 2 ? 22 + 11 * k : 207 + 11 * (k - 2);
-        ped_ball(x, 45, 4, 4, 0x5A3A5E, 0x5A3A5E);
-        ped_ball(x, 45, 3, 3, 0xD6FFF0, 0x7CCDBB);
-        disc((float)x + 1.6f * fm_cosf(roll), 45.0f + 1.6f * fm_sinf(roll), 0.8f, PED_INK);
+    ped_glow(sx - 6, sy - 7, 7.0f, 5.0f, C_WHITE, 0.7f);
+    for (k = 1; k >= 0; k--)                     /* the board, just under him, kicked up at both ends */
+        for (i = 160 - k; i <= 232 + k; i++) {
+            const float u = i < 168 ? (float)(168 - i) : i > 224 ? (float)(i - 224) : 0.0f;
+            disc((float)i, 39.0f - 0.06f * u * u + (k ? 0.0f : 0.4f), k ? 2.4f : 1.0f, k ? PED_INK : RGB(255, 190, 112));
+        }
+    for (k = 0; k < 2; k++) {                    /* two wheels, a spot on each to see them go round */
+        const int32_t x = k ? 219 : 173;
+        ped_ball(x, 44, 4, 4, 0x5A3A5E, 0x5A3A5E);
+        ped_ball(x, 44, 3, 3, 0xD6FFF0, 0x7CCDBB);
+        disc((float)x + 1.6f * fm_cosf(roll), 44.0f + 1.6f * fm_sinf(roll), 0.8f, PED_INK);
     }
     cv_text(12, 14, &FONT_UM, "SNAILMALE", RGB(226, 176, 180));              /* (its shadow) */
     cv_text(10, 12, &FONT_UM, "SNAILMALE", PED_INK);
