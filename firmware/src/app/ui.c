@@ -280,7 +280,7 @@ static uint32_t fx_card_t;
 /* a pedal's knobs in place of HOME's while it is in use */
 #define NPED EN_NPED
 static const char *const PED_NAME[NPED] = {"FX-1", "Undertoad", "Snailmale", "Man-Moth", "Pygmalion", "Newtral", "L-ion"};
-static const char *const MOTH_TYPE[EN_MOTHS] = {"Chorus", "Flange", "Phase", "Trem", "Vibrato", "Warble"};
+static const char *const MOTH_TYPE[EN_MOTHS] = {"Chorus", "Flange", "Phase", "Trem", "Vibrato", "Warble", "Lo-fi"};
 static const char *const LION_VOICE[EN_LIONS] = {"Organ", "Neon", "Robot", "Choir"};
 static const char *const PED_LABEL[NPED][4] = {{0}, {"Sink", "Decay", "Wah", "Dry"}, {"Hold", "Fade", "Tone", "Dry"},
                                                  {"Type", "Speed", "Depth", "Dry"}, {"Drive", "Fuzz", "Tone", "Dry"},
@@ -290,7 +290,7 @@ static const char *const PED_HELP[NPED][4] = {{0},
      "Left rocks slowly, right by the pluck", "The sound itself; 0 is all wet"},
     {"How loud the held chord is", "How long it lasts; 100, for ever",
      "Left dark, right bright", "The sound itself; 0, the drone alone"},
-    {"Six ways to sway", "How fast it sways", "How far it sways; 0, not at all", "The sound itself; 0 is all wet"},
+    {"Seven ways to sway", "How fast it sways", "How far it sways; 0, not at all", "The sound itself; 0 is all wet"},
     {"How hard it is pushed", "Left warm and round, right buzzing", "Left dark, right bright", "The clean sound under it"},
     {"How far apart the repeats are", "How many; 100, for ever", "Worn tape: dull and wobbly", "The sound itself; 0, echo only"},
     {"Four synths, played by your strings", "Left dim, right bright", "How long a note rings on", "The sound itself; 0, synth only"}};

@@ -5846,7 +5846,9 @@ static void snail_step(uint32_t n)               /* once a chunk: the keys, the 
 /* (AISLING FX-1) Man-Moth, the classics that sway: chorus (three taps of a short line, a third of a turn apart),
  * flanger (one tap a side, near the front, fed back), phaser (six all-pass stages a side, fed back), tremolo (the level
  * itself), vibrato (the pitch itself, no clean sound under it: Dry has nothing to do) and warble (the same, but wandering
- * as a warped record does: a slow drift that never repeats, and a dip each time round). Depth 0 is the sound untouched.
+ * as a warped record does: a slow drift that never repeats, and a dip each time round) and lo-fi (that record, worn: the
+ * warble, a gentle tremolo, the top and the bottom gone, hiss and crackle that rise with the playing). Depth 0 is the sound
+ * untouched.
  * The line is Undertoad's, at the full rate (46 ms). A turn of Type, or coming from another pedal, goes through silence
  * in the wet (12 ms out, 12 ms in), so it doesn't click */
 #define MO_MS (EN_SR * 0.001f)
@@ -5866,8 +5868,8 @@ static inline float mo_tap(float d)
 static float mo_hz(void)                         /* the sway's speed. (His word, 28 Dec: heard sooner. The slowest is a sway in
                                                   * 4 to 6 s, so a plucked note moves before it has died) */
 {
-    static const float LO[EN_MOTHS] = {0.25f, 0.16f, 0.16f, 1.5f, 0.6f, 0.6f};
-    static const float OCT[EN_MOTHS] = {3.7f, 4.0f, 4.3f, 2.7f, 3.5f, 3.0f};   /* 3.2, 2.6, 3.2, 9.7, 6.8, 4.8 Hz at most */
+    static const float LO[EN_MOTHS] = {0.25f, 0.16f, 0.16f, 1.5f, 0.6f, 0.6f, 0.6f};
+    static const float OCT[EN_MOTHS] = {3.7f, 4.0f, 4.3f, 2.7f, 3.5f, 3.0f, 3.0f};   /* 3.2, 2.6, 3.2, 9.7, 6.8, 4.8, 4.8 Hz at most */
     return LO[mo_type] * fm_exp2f(OCT[mo_type] * 0.01f * (float)en_ped_k[EN_MOTH][1]);
 }
 static float mo_place(int k, float dep)          /* tap or side k's place now: a delay, an all-pass's coefficient, a level */
@@ -5878,7 +5880,9 @@ static float mo_place(int k, float dep)          /* tap or side k's place now: a
         const float a = fm_minf(5.7f / mo_sp, 9.0f);
         return (1.0f + a + dep * a * mo_s) * MO_MS;
     }
-    if (mo_type == 5) {                          /* (its bends about as far, now and then further) */
+    if (mo_type == 6 && k)                       /* (lo-fi's top, 11 kHz down to 1.6, as a one-pole's coefficient; its level) */
+        return k == 1 ? 1.0f - fm_exp2f(-9.0647f / EN_SR * 11000.0f * fm_exp2f(-2.8f * dep)) : 1.0f - 0.36f * dep * (0.5f + 0.5f * fm_sinf(FM_TWO_PI * mo_ph));
+    if (mo_type >= 5) {                          /* (its bends about as far, now and then further) */
         const float a = fm_minf(17.0f / mo_sp, 14.0f);
         return (3.0f + a + dep * (a * mo_s + 2.0f * fm_sinf(FM_TWO_PI * mo_rev))) * MO_MS;
     }
@@ -5929,7 +5933,7 @@ static void moth_step(uint32_t n)                /* once a chunk: the sway, and 
     }
     mo_rev += t * 0.555f;                        /* (33 1/3 a minute) */
     mo_rev -= mo_rev >= 1.0f ? 1.0f : 0.0f;
-    mo_s = mo_type == 5 ? mo_r[0] + (mo_r[1] - mo_r[0]) * mo_ph * mo_ph * (3.0f - 2.0f * mo_ph) : fm_sinf(FM_TWO_PI * mo_ph);
+    mo_s = mo_type >= 5 ? mo_r[0] + (mo_r[1] - mo_r[0]) * mo_ph * mo_ph * (3.0f - 2.0f * mo_ph) : fm_sinf(FM_TWO_PI * mo_ph);
     for (k = 0; k < 3; k++) {
         const float to = mo_place(k, mo_dep);
         if (fresh)
@@ -5951,6 +5955,24 @@ static inline float mo_phase(float x, int c, float a)
         x = y;
     }
     return mo_fb[c] = x;
+}
+static inline float mo_worn(float x)             /* (lo-fi: x, off the worn record. mo_z[0]: top, top, bottom, hiss, a click, how loud) */
+{
+    float *const z = mo_z[0];
+    const float u = cl_frand(), v = x < 0.0f ? -x : x;
+    z[5] += (v - z[5]) * (v > z[5] ? 0.01f : 0.00003f);                      /* (down in ~0.8 s: the noise goes with the note) */
+    x *= 1.0f + 0.75f * mo_dep;
+    x /= 1.0f + 0.8f * mo_dep * v;               /* (a little squashed) */
+    z[0] += (x - z[0]) * mo_p[1];
+    z[1] += (z[0] - z[1]) * mo_p[1];
+    z[2] += (z[1] - z[2]) * (0.004f + 0.030f * mo_dep);                      /* (the bottom: 30 Hz up to 240) */
+    z[3] += (u - 0.5f - z[3]) * 0.45f;
+    z[4] *= 0.90f;
+    if (u < mo_dep * (14.0f / EN_SR)) {          /* (some 14 clicks a second, most of them tiny) */
+        const float r = 2.0f * cl_frand() - 1.0f;
+        z[4] += r * r * r;
+    }
+    return (z[1] - z[2]) * mo_p[2] + mo_dep * (0.006f + 0.5f * fm_minf(z[5], 0.12f)) * (0.35f * z[3] + 1.6f * z[4]);
 }
 static inline void moth(float *il, float *ir, float *wl, float *wr)   /* a sample: the sound in, its wet out */
 {
@@ -5978,7 +6000,10 @@ static inline void moth(float *il, float *ir, float *wl, float *wr)   /* a sampl
     } else if (mo_type == 2)
         a = 0.85f * mo_phase(*il, 0, mo_p[0]), b = 0.85f * mo_phase(*ir, 1, mo_p[1]);
     else if (mo_type > 3) {                      /* (all of it bends: the sound itself steps aside) */
-        a = mo_tap(mo_p[0]);                     /* (it goes on as the sound itself, to the room too; what Dry takes, given back) */
+        a = mo_tap(mo_p[0]);
+        if (mo_type == 6)
+            a = mo_worn(a);
+                                                 /* (it goes on as the sound itself, to the room too; what Dry takes, given back) */
         *il += (a - *il) * g, *ir += (a - *ir) * g;
         a = b = a * (1.0f - fxdry_s);
     } else {

@@ -54,10 +54,15 @@ spin K1 3
 wait 300
 expect ped0 4
 shot moth-vibrato.png
-spin K1 9
+spin K1 1
 wait 900
 expect ped0 5
 shot moth-warble.png
+spin K1 9
+wait 900
+expect ped0 6
+shot moth-lofi.png
+expect helpfit 0
 spin K3 -100
 wait 200
 spin K4 -200

@@ -245,7 +245,7 @@ extern int en_fx_dry;                            /* how much of it goes straight
                                                   * the echo and the plate are fed whatever this says, so 0 is all wet */
 #define EN_NPED 7                                /* (none, Undertoad, Snail, Man-Moth, Pygmalion, Newtral, L-ion) */
 #define EN_MOTH 3
-#define EN_MOTHS 6                               /* (his Types) */
+#define EN_MOTHS 7                               /* (his Types) */
 #define EN_PYG 4
 #define EN_NEWT 5
 #define EN_LION 6
