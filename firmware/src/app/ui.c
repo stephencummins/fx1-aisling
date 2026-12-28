@@ -4728,21 +4728,22 @@ static void draw_ped(uint32_t now)
 }
 /* a lens of the toad's glasses, in the hole of a letter (drawn first: the letter is its frame): a kaleidoscope, soft
  * colours melting into each other, folded eight ways about its middle; turn (0..11) slides them outwards */
-static void ped_lens(int32_t cx, int32_t cy, int32_t turn)
+static void ped_lens(int32_t cx, int32_t cy, int32_t turn)   /* turn 0..23, once round */
 {
-    static const uint32_t C[6] = {0xFFA9C0, 0xFFCB9C, 0xFFF0AE, 0xA9E8C8, 0xA3CFFA, 0xCFB2F6};
+    static const uint32_t C[6] = {0xFF6F9C, 0xFFF3A6, 0x4CCFA6, 0xFFFFFF, 0x5AA6FF, 0xB57BFF};
+    const float cs = fm_cosf((float)turn * (FM_TWO_PI / 24.0f)), sn = fm_sinf((float)turn * (FM_TWO_PI / 24.0f));
     int32_t x, y;
     for (y = -9; y <= 9; y++)
         for (x = -8; x <= 8; x++) {
-            const float ax = x < 0 ? (float)-x : (float)x, ay = y < 0 ? (float)-y : (float)y, d = ax * ax + ay * ay;
-            const float hi = ax > ay ? ax : ay, lo = ax > ay ? ay : ax;
-            const float p = (hi > 0.0f ? 2.2f * lo / hi : 0.0f) + 0.034f * d + (float)turn * 0.5f;
+            const float rx = (float)x * cs - (float)y * sn, ry = (float)x * sn + (float)y * cs;
+            const float ax = fm_fabsf(rx), ay = fm_fabsf(ry), hi = ax > ay ? ax : ay, lo = ax > ay ? ay : ax;
+            const float p = (hi > 0.0f ? 2.0f * lo / hi : 0.0f) + 0.30f * hi + (float)(24 - turn) * 0.5f;   /* (a star, turning and closing in) */
             const int32_t n = (int32_t)p;
-            if (ax * ax * (1.0f / 68.0f) + ay * ay * (1.0f / 85.0f) <= 1.0f)
-                cv_pset(cx + x, cy + y, ped_col(C[n % 6], C[(n + 1) % 6], (int32_t)((p - (float)n) * 256.0f), cx + x, cy + y));
+            const float f = fm_clampf((p - (float)n - 0.5f) * 2.0f, 0.0f, 1.0f);    /* (bands, their edges soft) */
+            if ((float)(x * x) * (1.0f / 68.0f) + (float)(y * y) * (1.0f / 85.0f) <= 1.0f)
+                cv_pset(cx + x, cy + y, ped_col(C[n % 6], C[(n + 1) % 6], (int32_t)(f * 255.0f), cx + x, cy + y));
         }
-    ped_glow(cx + 1, cy + 6, 6.0f, 4.0f, RGB(120, 90, 160), 0.35f);          /* (the glass: darker low, a shine high) */
-    ped_glow(cx - 2, cy - 4, 4.0f, 3.0f, C_WHITE, 1.0f);
+    ped_glow(cx - 3, cy - 5, 2.5f, 2.0f, C_WHITE, 0.9f);                     /* (a shine on the glass) */
 }
 static void ped_toad(uint32_t trip)              /* Undertoad's name and picture */
 {
@@ -4762,7 +4763,7 @@ static void ped_toad(uint32_t trip)              /* Undertoad's name and picture
     cv_text(9, 7, &FONT_UL, "UNDERT", RGB(140, 186, 172));                   /* (its shadow, down and to the right) */
     cv_text(tx + 2, 7, &FONT_UL, "OAD", RGB(112, 172, 122));
     ped_lens(tx + 13, 19, (int32_t)trip);
-    ped_lens(tx + 64, 20, 11 - (int32_t)trip);   /* (the other way round) */
+    ped_lens(tx + 64, 20, 23 - (int32_t)trip);   /* (the other way round) */
     cv_text(7, 4, &FONT_UL, "UNDERTOAD", PED_INK);
     for (i = 0; i < 15; i++)                     /* a far-off, wobbly smile */
         cv_rect(tx + 31 + i, 33 + (int32_t)("012233323332210"[i] - '0'), 1, 2, PED_INK);
@@ -4924,14 +4925,14 @@ static void draw_ped_foot(void)                  /* .. and its foot, where the k
     }
     h = hash(hash(0x464F4F54u, (uint32_t)en_pedal | s.state << 4 | s.card << 8 | (uint32_t)(hot ? ui.touched + 1 : 0) << 16),
              (uint32_t)K_BG | (uint32_t)K_EIRE << 16);
-    h = hash(h, en_pedal == EN_MOTH ? trip : trip >> 1);
+    h = hash(h, en_pedal == 2 ? trip >> 1 : trip);
     if (h == ui.sig[2])
         return;
     ui.sig[2] = h;
     cv_begin(240, KNB_H, K_BG);
     ped_panel(143);
     if (en_pedal == 1)
-        ped_toad(trip >> 1);
+        ped_toad(trip);
     else if (en_pedal == EN_MOTH)
         ped_moth(trip);
     else

@@ -5861,15 +5861,17 @@ static inline float mo_tap(float d)
 }
 static float mo_place(int k, float dep)          /* tap or side k's place now: a delay, an all-pass's coefficient, a level */
 {
-    static const float OFF[4][3] = {{0.0f, 0.3333f, 0.6667f}, {0.0f, 0.25f, 0.0f}, {0.0f, 0.25f, 0.0f}, {0.0f, 0.0f, 0.0f}};
+    static const float OFF[4][3] = {{0.0f, 0.3333f, 0.6667f}, {0.0f, 0.05f, 0.0f}, {0.0f, 0.25f, 0.0f}, {0.0f, 0.0f, 0.0f}};
     float s = mo_ph + OFF[mo_type][k];
     s = fm_sinf(FM_TWO_PI * (s >= 1.0f ? s - 1.0f : s));
     if (mo_type == 0) {                          /* (the sway shorter as it goes faster: never more than ~20 cents) */
         const float hz = 0.1f * fm_exp2f(0.05f * (float)en_ped_k[EN_MOTH][1]);
         return (13.0f + 2.0f * (float)k + dep * fm_minf(4.5f, 1.9f / hz) * s) * MO_MS;
     }
-    if (mo_type == 1)
-        return 0.5f * MO_MS * fm_exp2f(1.7f * (1.0f + dep * s));
+    if (mo_type == 1) {                          /* (0.35 to 7.4 ms at the most; the sweep narrower as it goes faster) */
+        const float hz = 0.08f * fm_exp2f(0.05f * (float)en_ped_k[EN_MOTH][1]);
+        return 0.35f * MO_MS * fm_exp2f(2.2f * (1.0f + dep * fm_minf(1.0f, 0.6f / hz) * s));
+    }
     if (mo_type == 2) {
         const float g = fm_tanf(FM_PI / EN_SR * 750.0f * fm_exp2f(2.0f * dep * s));
         return (g - 1.0f) / (g + 1.0f);
@@ -5878,7 +5880,7 @@ static float mo_place(int k, float dep)          /* tap or side k's place now: a
 }
 static void moth_step(uint32_t n)                /* once a chunk: the sway, and where each tap is to be at its end */
 {
-    static const float LO[4] = {0.1f, 0.04f, 0.05f, 0.8f}, OCT[4] = {5.0f, 4.6f, 6.0f, 3.6f};   /* 3.2, 1, 3.2, 9.7 Hz at most */
+    static const float LO[4] = {0.1f, 0.08f, 0.05f, 0.8f}, OCT[4] = {5.0f, 5.0f, 6.0f, 3.6f};   /* 3.2, 2.6, 3.2, 9.7 Hz at most */
     const float t = (float)n * (1.0f / EN_SR);
     const int type = en_ped_k[EN_MOTH][0] & 3;
     int k, fresh = 0;
@@ -5920,20 +5922,22 @@ static inline float mo_phase(float x, int c, float a)
 static inline void moth(float *il, float *ir, float *wl, float *wr)   /* a sample: the sound in, its wet out */
 {
     const float in = 0.5f * (*il + *ir), to = en_ped_k[EN_MOTH][0] == mo_type ? 1.0f : 0.0f;
+    const float fb = 0.45f + 0.27f * mo_dep;     /* (the flanger's) */
     float g, a = 0.0f, b = 0.0f, x;
     mo_on += mo_on < to ? 0.0019f : mo_on > to ? -0.0019f : 0.0f;
     mo_on = mo_on < 0.0f ? 0.0f : mo_on > 1.0f ? 1.0f : mo_on;
     mo_g += (fm_minf(4.0f * mo_dep, 1.0f) - mo_g) * 0.002f;
     g = mo_on * mo_g;
-    x = in + (mo_type == 1 ? 0.62f * mo_dep * fm_clampf(mo_fb[0], -1.5f, 1.5f) : 0.0f);
+    x = in + (mo_type == 1 ? mo_on * fb * fm_clampf(mo_fb[0], -1.2f, 1.2f) : 0.0f);
     und_buf[++mo_w & (UND_N - 1u)] = s16(fm_clampf(x * (1.0f / (32767.0f * UND_S)), -1.0f, 1.0f));
     if (mo_type == 0) {
         const float m = 0.5f * mo_tap(mo_p[1]);
         a = 0.62f * (mo_tap(mo_p[0]) + m), b = 0.62f * (mo_tap(mo_p[2]) + m);
     } else if (mo_type == 1) {
         a = mo_tap(mo_p[0]), b = mo_tap(mo_p[1]);
-        mo_fb[0] = 0.5f * (a + b);
-        a *= 0.8f, b *= 0.8f;
+        mo_fb[0] = a;
+        a *= 0.92f * (1.0f + fb), b *= 0.92f * (1.0f + fb);   /* (so much of it that the notches go right down, fed back or not) */
+        *il *= 1.0f - 0.08f * g, *ir *= 1.0f - 0.08f * g;
     } else if (mo_type == 2)
         a = 0.85f * mo_phase(*il, 0, mo_p[0]), b = 0.85f * mo_phase(*ir, 1, mo_p[1]);
     else {
