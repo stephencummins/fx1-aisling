@@ -2300,8 +2300,7 @@ static void input(void)
         project_pedal();
         ui.dirty = 1;
         if (en_pedal) {
-            say_as("PEDAL", PED_NAME[en_pedal], 0);
-            card_show("PEDAL", PED_NAME[en_pedal], K_EIRE, 1);
+            say_as("PEDAL", PED_NAME[en_pedal], 0);   /* (no card: a pedal has its name on its face) */
         } else
             set_piece(at);
 #else
@@ -2704,8 +2703,8 @@ static void draw_header(void)
         {
             const char *nm = en_pedal ? PED_NAME[en_pedal] : "AISLING FX-1";
             w = text_w(&FONT_B, nm) + 12;
-            cv_round(4, 4, w, 20, 6, en_pedal ? K_EIRE : K_TEXT);
-            cv_text(10, 6, &FONT_B, nm, K_BG);
+            cv_round(4, 4, w, 20, 6, en_pedal ? RGB(200, 232, 218) : K_TEXT);   /* (a pedal: its panel's colours) */
+            cv_text(10, 6, &FONT_B, nm, en_pedal ? RGB(38, 72, 66) : K_BG);
         }
 #else
         w = text_w(&FONT_B, piece_name(proj.piece)) + 12;   /* the piece, in a coral tag */
@@ -3461,8 +3460,67 @@ static void draw_fx(uint32_t now)
  * knobs are, each with its marks lit up to its level; under them the level in and the wah's treadle, moving; then the
  * pedal's name, its picture and its lamp */
 #define PED_FACE (en_pedal && ui.view == V_DUB && !ui.perf)
-#define PED_BODY mix(K_BG, K_EIRE, 4)
-#define PED_CAP mix(K_BG, K_EIRE, 1)
+/* its own colours, by night and by day alike: soft ones on a light panel, 0xRRGGBB, shaded and dithered to the screen's
+ * 565 so a gradient has no bands */
+#define PED_INK RGB(38, 72, 66)
+#define PED_HOT RGB(196, 78, 62)                 /* the knob being turned */
+#define PED_LIT RGB(66, 152, 126)
+#define PED_OFF RGB(158, 200, 186)
+#define PED_TOP 0xDDF3E4
+#define PED_BOT 0xB4DCD0
+static uint16_t ped_col(uint32_t a, uint32_t b, int32_t k, int32_t x, int32_t y)   /* a -> b by k (0..256), at a pixel */
+{
+    static const uint8_t BAYER[16] = {0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5};
+    const int32_t d = BAYER[(y & 3) << 2 | (x & 3)];
+    int32_t re, g, bl;
+    k = k < 0 ? 0 : k > 256 ? 256 : k;
+    re = (int32_t)(a >> 16) * (256 - k) + (int32_t)(b >> 16) * k;           /* (8.8) */
+    g = (int32_t)(a >> 8 & 255u) * (256 - k) + (int32_t)(b >> 8 & 255u) * k;
+    bl = (int32_t)(a & 255u) * (256 - k) + (int32_t)(b & 255u) * k;
+    re = (re * 31 / 255 + d * 16) >> 8, g = (g * 63 / 255 + d * 16) >> 8, bl = (bl * 31 / 255 + d * 16) >> 8;
+    return (uint16_t)((re > 31 ? 31 : re) << 11 | (g > 63 ? 63 : g) << 5 | (bl > 31 ? 31 : bl));
+}
+static int32_t ped_in(int32_t s)                 /* how far in its rounded corners bring row s (0..208) */
+{
+    static const uint8_t IN[8] = {8, 5, 4, 3, 2, 1, 1, 0};
+    const int32_t q = s < 208 - s ? s : 208 - s;
+    return q < 0 ? 240 : q < 8 ? IN[q] : 0;
+}
+static void ped_panel(int32_t top)               /* the panel behind it all, light above, deeper below; the canvas's top on it */
+{
+    int32_t x, y, j;
+    for (y = 0; y < (int32_t)cv_h; y++) {
+        const int32_t s = y + top, in = ped_in(s);
+        uint16_t c[4];
+        for (j = 0; j < 4; j++)
+            c[j] = ped_col(PED_TOP, PED_BOT, s * 256 / 208, j, y);
+        for (x = 3 + in; x < 237 - in; x++)
+            cv_pset(x, y, s == 0 ? RGB(240, 252, 244) : c[x & 3]);
+    }
+}
+static void ped_glow(int32_t cx, int32_t cy, float rx, float ry, uint16_t c, float a)   /* a soft patch, fading to nothing */
+{
+    int32_t x, y;
+    for (y = -(int32_t)ry; y <= (int32_t)ry; y++)
+        for (x = -(int32_t)rx; x <= (int32_t)rx; x++) {
+            const float dx = (float)x / rx, dy = (float)y / ry, d = 1.0f - dx * dx - dy * dy;
+            if (d > 0.0f)
+                px_blend(cx + x, cy + y, c, (uint32_t)(d * a * 16.0f + 0.5f));
+        }
+}
+static void ped_ball(int32_t cx, int32_t cy, int32_t rx, int32_t ry, uint32_t hi, uint32_t lo)   /* round, lit from the top left */
+{
+    const float ix = 1.0f / ((float)rx + 0.4f), iy = 1.0f / ((float)ry + 0.4f);
+    int32_t x, y;
+    for (y = -ry; y <= ry; y++)
+        for (x = -rx; x <= rx; x++) {
+            const float dx = (float)x * ix, dy = (float)y * iy, d = dx * dx + dy * dy;
+            const float lx = dx + 0.35f, ly = dy + 0.45f;
+            if (d <= 1.0f)
+                px_blend(cx + x, cy + y, ped_col(hi, lo, (int32_t)((lx * lx + ly * ly) * 118.0f), cx + x, cy + y),
+                         (uint32_t)(fm_clampf((1.0f - d) * (float)ry * 0.5f + 0.25f, 0.0f, 1.0f) * 16.0f));
+        }
+}
 static void ped_disc(int32_t cx, int32_t cy, int32_t r, uint16_t c)   /* a filled disc of any size, a root a row */
 {
     int32_t y;
@@ -3484,25 +3542,29 @@ static void ped_ray(int32_t cx, int32_t cy, float v, float r0, float r1, float t
 }
 static void ped_dial(int32_t cx, int32_t cy, float v, int centred, int hot)
 {
-    const uint16_t on = hot ? K_EIRE_O : K_EIRE, off = mix(PED_BODY, K_TEXT, 3);
+    const uint16_t on = hot ? PED_HOT : PED_LIT;
     int j;
     for (j = 0; j <= 10; j++) {                  /* eleven marks: lit from the start (or the middle) to the level */
         const float m = (float)j * 0.1f;
         const int lit = centred ? (v < 0.499f ? m >= v - 0.01f && m <= 0.5f : v > 0.501f ? m <= v + 0.01f && m >= 0.5f : j == 5)
                                 : v > 0.0f && m <= v + 0.01f;
-        ped_ray(cx, cy, m, 22.0f, j % 5 ? 24.0f : 26.0f, lit ? 1.7f : 1.0f, lit ? on : off);
+        ped_ray(cx, cy, m, 22.0f, j % 5 ? 24.0f : 26.0f, lit ? 1.7f : 1.0f, lit ? on : PED_OFF);
     }
-    ped_disc(cx, cy, 18, hot ? on : mix(PED_BODY, K_TEXT, 6));
-    ped_disc(cx, cy, 16, PED_CAP);
-    ped_ray(cx, cy, v, 5.0f, 14.0f, 1.5f, hot ? on : K_TEXT);
+    ped_glow(cx + 1, cy + 5, 20.0f, 19.0f, PED_INK, 0.55f);                  /* (its shadow) */
+    ped_ball(cx, cy, 18, 18, 0xF3EBDD, 0xC2CDBE);                            /* the skirt, then the cap */
+    ped_ball(cx, cy, 15, 15, 0xFFFDF6, hot ? 0xF6C3AC : 0xE2E0CE);
+    ped_ray(cx, cy, v, 5.0f, 13.0f, 1.5f, hot ? on : PED_INK);
 }
 static void ped_meter(int32_t x, const char *name, float v, uint16_t c)
 {
     const int32_t x0 = x + 28, w = (int32_t)(fm_clampf(v, 0.0f, 1.0f) * 70.0f);
-    cv_text(x, 119, &FONT_XS, name, K_TEXT);
-    cv_round(x0, 123, 70, 8, 3, PED_CAP);
-    if (w > 4)
+    cv_text(x, 119, &FONT_XS, name, PED_INK);
+    cv_round(x0, 123, 70, 8, 3, RGB(150, 194, 180));
+    cv_round(x0, 124, 70, 7, 3, RGB(168, 208, 195));
+    if (w > 4) {
         cv_round(x0, 123, w, 8, 3, c);
+        cv_rect(x0 + 3, 124, w - 6, 2, mix(c, C_WHITE, 7));   /* (a shine along it) */
+    }
 }
 static void draw_ped(uint32_t now)
 {
@@ -3520,52 +3582,53 @@ static void draw_ped(uint32_t now)
         return;
     ui.sig[1] = busy ? 0 : h;                    /* (once more after a message has gone) */
     cv_begin(240, MAIN_H, K_BG);
-    cv_round(3, 1, 234, 200, 6, PED_BODY);
+    ped_panel(-1);
     for (i = 0; i < 4; i++) {
         const int32_t cx = 34 + i * 57 + (i > 1);
         const int hot = now < ui.touch_until && ui.touched == i, c = i == 2, v = en_ped[i];
         char t[16];
         caps(t, PED_LABEL[i], sizeof t);
-        text_c(cx, 5, &FONT_B, t, K_TEXT);
+        text_c(cx, 5, &FONT_B, t, hot ? PED_HOT : PED_INK);
         ped_dial(cx, 49, c ? (float)(v + 50) * 0.01f : (float)v * 0.01f, c, hot);
         if (c && !v)
             t[0] = 'O', t[1] = 'F', t[2] = 'F', t[3] = 0;
         else
             itoa_u((uint32_t)(v < 0 ? -v : v), t);
-        text_c(cx, 76, &FONT_C, t, hot ? K_EIRE_O : K_TEXT);
+        text_c(cx, 76, &FONT_C, t, hot ? PED_HOT : PED_INK);
         if (c && v)                              /* (which way the wah goes, in a word: no minus sign to miss) */
-            text_c(cx, 97, &FONT_XS, v < 0 ? "ROCK" : "PLUCK", K_TEXT);
+            text_c(cx, 97, &FONT_XS, v < 0 ? "ROCK" : "PLUCK", PED_INK);
     }
-    ped_meter(14, "IN", in, l >= 0.99f ? K_FROST : K_EIRE);
-    ped_meter(128, "WAH", en_ped[2] ? en_ped_wah : 0.0f, K_EIRE_O);
+    ped_meter(14, "IN", in, l >= 0.99f ? PED_HOT : RGB(98, 184, 152));
+    ped_meter(128, "WAH", en_ped[2] ? en_ped_wah : 0.0f, RGB(244, 160, 128));
     draw_oct(now);
     draw_card(now);
     draw_flash(now);
     cv_blit(0, MAIN_Y);
 }
-/* a lens of the toad's glasses: a kaleidoscope, eight wedges in rings of colour, mirrored about its middle; turn
- * steps it round */
+/* a lens of the toad's glasses: a kaleidoscope, soft colours melting into each other, folded eight ways about its
+ * middle; turn (0..11) slides them outwards */
 static void ped_lens(int32_t cx, int32_t cy, int32_t turn)
 {
-    static const uint16_t C[6] = {RGB(255, 60, 110), RGB(255, 150, 30), RGB(255, 230, 60), RGB(60, 225, 120), RGB(50, 170, 255),
-                                  RGB(180, 90, 255)};
+    static const uint32_t C[6] = {0xFFA9C0, 0xFFCB9C, 0xFFF0AE, 0xA9E8C8, 0xA3CFFA, 0xCFB2F6};
     int32_t x, y;
-    ped_disc(cx, cy, 10, K_TEXT);                /* (the frame) */
+    ped_disc(cx, cy, 10, PED_INK);               /* (the frame) */
     for (y = -8; y <= 8; y++)
         for (x = -8; x <= 8; x++) {
-            const int32_t ax = x < 0 ? -x : x, ay = y < 0 ? -y : y, d = x * x + y * y;
-            const int32_t ring = d < 6 ? 0 : d < 28 ? 1 : 2, wedge = ax > ay ? (ay * 2 > ax ? 1 : 0) : (ax * 2 > ay ? 2 : 3);
-            if (d <= 70)
-                cv_pset(cx + x, cy + y, C[(uint32_t)(ring ? wedge + 2 * ring + turn : turn + 3) % 6u]);
+            const float ax = x < 0 ? (float)-x : (float)x, ay = y < 0 ? (float)-y : (float)y, d = ax * ax + ay * ay;
+            const float hi = ax > ay ? ax : ay, lo = ax > ay ? ay : ax;
+            const float p = (hi > 0.0f ? 2.2f * lo / hi : 0.0f) + 0.034f * d + (float)turn * 0.5f;
+            const int32_t n = (int32_t)p;
+            if (d <= 72.0f)
+                cv_pset(cx + x, cy + y, ped_col(C[n % 6], C[(n + 1) % 6], (int32_t)((p - (float)n) * 256.0f), cx + x, cy + y));
         }
-    cv_pset(cx - 4, cy - 4, C_WHITE), cv_pset(cx - 3, cy - 5, C_WHITE), cv_pset(cx - 5, cy - 3, C_WHITE);   /* (a glint) */
+    ped_glow(cx + 2, cy + 7, 7.0f, 4.0f, RGB(120, 90, 160), 0.35f);          /* (the glass: darker low, a shine high) */
+    ped_glow(cx - 3, cy - 4, 4.0f, 3.0f, C_WHITE, 1.0f);
 }
 static void draw_ped_foot(void)                  /* .. and its foot, where the knob strip is */
 {
     static const char *const ST[3] = {"NO COMPUTER OR SOUND CARD", "NO SOUND SENT YET", "WAITING FOR SOUND"};
     const uint32_t now = plat_ms();
     const int hot = now < ui.touch_until && ui.touched >= 0 && ui.touched < 4;
-    const uint16_t sea = mix(PED_BODY, K_PAD, 10), toad = K_EIRE;
     struct plat_fx s;
     char t[48];
     uint32_t h;
@@ -3577,7 +3640,7 @@ static void draw_ped_foot(void)                  /* .. and its foot, where the k
     if (now - trip_t >= 250u) {
         trip_t = now;
         if (live && fm_maxf(en_fx_level[0], en_fx_level[1]) > 0.02f)
-            trip = (trip + 1u) % 6u;
+            trip = (trip + 1u) % 12u;
     }
     h = hash(hash(0x464F4F54u, (uint32_t)en_pedal | s.state << 4 | s.card << 8 | (uint32_t)(hot ? ui.touched + 1 : 0) << 16),
              (uint32_t)K_BG | (uint32_t)K_EIRE << 16);
@@ -3586,47 +3649,54 @@ static void draw_ped_foot(void)                  /* .. and its foot, where the k
         return;
     ui.sig[2] = h;
     cv_begin(240, KNB_H, K_BG);
-    cv_round(3, -20, 234, 85, 6, PED_BODY);
+    ped_panel(143);
     /* UNDERTOAD: its last three letters are the toad's face, up to its chin in the water. The O and the D are the
      * glasses (the D's with its curl); the A is its front legs, webbed feet on the water, its bar the smile */
-    tx = cv_text(26, 6, &FONT_UM, "UNDERT", K_TEXT) + 13;
-    for (i = -14; i <= 14; i++)
-        ped_disc(tx + 18 + i, 24, 12, toad);
-    ped_disc(tx + 18, 26, 14, toad);
+    tx = cv_text(26, 6, &FONT_UM, "UNDERT", PED_INK) + 13;
+    ped_glow(tx + 19, 27, 34.0f, 17.0f, RGB(92, 150, 130), 0.5f);
+    ped_ball(tx + 18, 27, 29, 18, 0xD3F2B4, 0x7CC29A);
+    ped_glow(tx + 5, 31, 5.0f, 3.0f, RGB(255, 150, 150), 0.8f);              /* (blushing) */
+    ped_glow(tx + 31, 31, 5.0f, 3.0f, RGB(255, 150, 150), 0.8f);
     ped_lens(tx, 18, (int32_t)trip);
-    ped_lens(tx + 36, 18, 5 - (int32_t)trip);     /* (the other way round) */
+    ped_lens(tx + 36, 18, 11 - (int32_t)trip);   /* (the other way round) */
     for (i = 0; i <= 12; i++) {                  /* the curl: up from the lens, over to the left, its tip to the right */
         const float a = (float)i * (1.0f / 12.0f);
-        disc((float)(tx + 36) + 5.0f - 22.0f * a + 16.0f * a * a, 10.0f - 9.0f * a, 1.3f - 0.4f * a, K_TEXT);
+        disc((float)(tx + 36) + 5.0f - 22.0f * a + 16.0f * a * a, 10.0f - 9.0f * a, 1.3f - 0.4f * a, PED_INK);
     }
     for (i = 0; i < 11; i++)                     /* a far-off, wobbly smile */
-        cv_rect(tx + 13 + i, 26 + (int32_t)("01233233210"[i] - '0'), 1, 2, K_BG);
-    cv_rect(tx - 14, 37, 66, 10, PED_BODY);
-    for (x = 14; x < 226; x++) {                 /* the wave it sits in */
-        const float y = 37.0f + 2.5f * fm_sinf((float)x * 0.21f);
-        disc((float)x, y, 1.0f, sea);
+        cv_rect(tx + 13 + i, 26 + (int32_t)("01233233210"[i] - '0'), 1, 2, PED_INK);
+    for (x = 3; x < 237; x++) {                  /* the water it sits in: clear at its edge, mist below */
+        const float y = 36.0f + 2.5f * fm_sinf((float)x * 0.21f);
+        for (i = (int32_t)y; i < 66; i++) {
+            const int32_t in = ped_in(i + 143);
+            if (x >= 3 + in && x < 237 - in)
+                px_blend(x, i, RGB(176, 178, 232), (uint32_t)(14 - (i - (int32_t)y) * 9 / 28));
+        }
+        if (x > 3 && x < 236)
+            disc((float)x, y, 0.9f, RGB(236, 232, 255));
     }
     for (i = 0; i <= 26; i++) {                  /* the legs, over the wave: the left one thin, the right one thick, as a pen's */
         const float k = (float)i * (1.0f / 26.0f), w = 3.0f * k + 9.0f * k * k;
-        disc((float)(tx + 18) - w, 9.0f + 26.0f * k, 0.9f, K_TEXT);
-        disc((float)(tx + 18) + w, 9.0f + 26.0f * k, 1.5f, K_TEXT);
+        disc((float)(tx + 18) - w, 9.0f + 26.0f * k, 0.9f, PED_INK);
+        disc((float)(tx + 18) + w, 9.0f + 26.0f * k, 1.5f, PED_INK);
     }
     for (i = 0; i <= 5; i++) {                   /* three toes a foot */
         const float k = (float)i;
         int f;
         for (f = -1; f <= 1; f += 2) {
             const float fx = (float)(tx + 18 + 12 * f);
-            disc(fx - k, 35.0f + 0.5f * k, 0.8f, K_TEXT);
-            disc(fx, 35.0f + 0.8f * k, 0.8f, K_TEXT);
-            disc(fx + k, 35.0f + 0.5f * k, 0.8f, K_TEXT);
+            disc(fx - k, 35.0f + 0.5f * k, 0.8f, PED_INK);
+            disc(fx, 35.0f + 0.8f * k, 0.8f, PED_INK);
+            disc(fx + k, 35.0f + 0.5f * k, 0.8f, PED_INK);
         }
     }
-    ped_disc(216, 20, 7, mix(PED_BODY, K_TEXT, 6));   /* the lamp: lit while sound arrives */
-    ped_disc(216, 20, 5, live ? K_EIRE_O : PED_CAP);
+    if (live)                                    /* the lamp: lit while sound arrives */
+        ped_glow(216, 20, 13.0f, 13.0f, RGB(255, 186, 140), 0.9f);
+    ped_ball(216, 20, 7, 7, live ? 0xFFF0D8 : 0xD6E4DA, live ? 0xF2966E : 0x9DBDB0);
     if (hot)
         caps(t, PED_HELP[ui.touched], sizeof t);
     text_c(120, 46, &FONT_XS, hot ? t : live ? "PRESETS: CHANGE PEDAL" : s.card && s.state < 3u ? ST[2] : ST[s.state > 2u ? 2u : s.state],
-           hot || live ? K_TEXT : K_EIRE_O);
+           hot || live ? PED_INK : PED_HOT);
     cv_blit(0, KNB_Y);
 }
 #endif
