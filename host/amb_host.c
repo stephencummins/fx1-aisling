@@ -106,6 +106,7 @@ static uint32_t min_q[MQ], mi_w, mi_r;
 static FILE *midi_log;
 static uint32_t midi_out_count, clock_out_count;
 static uint32_t fxcc_count, fxcc_last;
+static uint32_t chordcc_count, chordcc_last;   /* (SESH) the chord's CC out: how many, the last value */
 int plat_midi_in(uint32_t *pkt)
 {
     if (mi_r == mi_w)
@@ -126,7 +127,9 @@ void plat_midi_out(uint32_t pkt)
         clock_out_count++;
         return;
     }
-    if (((pkt >> 8) & 0xFF) == 0xBF)             /* (1.3) the effects' CCs out: how many, the last (cc << 8 | value) */
+    if (((pkt >> 8) & 0xFF) == 0xBF && ((pkt >> 16) & 0xFF) == 85)   /* (SESH) the chord, for a follower: EN_CC_CHORD */
+        chordcc_count++, chordcc_last = (pkt >> 24) & 0xFF;
+    else if (((pkt >> 8) & 0xFF) == 0xBF)        /* (1.3) the effects' CCs out: how many, the last (cc << 8 | value) */
         fxcc_count++, fxcc_last = ((pkt >> 16) & 0xFF) << 8 | ((pkt >> 24) & 0xFF);
     if (midi_log)
         fprintf(midi_log, "%u ms: %02X %02X %02X\n", now_ms, (pkt >> 8) & 0xFF, (pkt >> 16) & 0xFF, (pkt >> 24) & 0xFF);
@@ -147,7 +150,7 @@ void en_midi_out(uint32_t st, uint32_t d1, uint32_t d2)
 
 /* flash: one buffer per object, kept across a simulated reboot */
 static uint8_t store[OBJ_NOBJ][PLAT_STORE_MAX];
-static int store_len[OBJ_NOBJ] = {-1, -1};
+static int store_len[OBJ_NOBJ] = {-1, -1, -1, -1};
 static uint32_t store_writes;
 int plat_store_load(uint32_t obj, void *dst, uint32_t max)
 {
@@ -234,6 +237,36 @@ static int ann_wire_send(const uint8_t *p, uint32_t n)
     return 0;
 }
 #include "link_client.h"
+#ifndef EN_WEB
+/* (RUN4 CTL, app/run4.c) what would go to RUN4, read back with the SDK's own codec (the `run4*` commands, below) */
+#include "run4ctl/r4p.h"
+static uint32_t r4h_got[128];                    /* frames by command */
+static int r4h_btn = -1, r4h_btn_down, r4h_enc = -1, r4h_enc_delta, r4h_mode = -1;
+static uint32_t r4h_pkt, r4h_pkts, r4h_pot;
+static int r4h_usb = 1;
+static int run4_wire_send(const uint8_t *p, uint32_t n)
+{
+    r4p_msg_t m;
+    if (!r4h_usb)
+        return 0;
+    if (r4p_parse(p, n, &m) == 1 && m.cmd < 128u) {
+        r4h_got[m.cmd]++;
+        if (m.cmd == R4P_BTN)
+            r4h_btn = m.u.btn.id, r4h_btn_down = m.u.btn.state;
+        else if (m.cmd == R4P_ENC)
+            r4h_enc = m.u.enc.id, r4h_enc_delta = m.u.enc.delta;
+        else if (m.cmd == R4P_HELLO)
+            r4h_mode = m.u.hello.mode;
+        else if (m.cmd == R4P_POT)
+            r4h_pot = m.u.pot.value;
+    }
+    return 1;
+}
+static int run4_pkt_send(uint32_t pkt) { if (!r4h_usb) return 0; r4h_pkt = pkt; r4h_pkts++; return 1; }
+static int run4_usb_up(void) { return r4h_usb; }
+static int run4_frame_take(const uint8_t **p, uint32_t *n) { (void)p, (void)n; return 0; }
+static void run4_frame_done(void) {}
+#endif
 #include "../firmware/src/app/project.c"
 #include "../firmware/src/app/ui.c"
 
@@ -486,6 +519,7 @@ static void boot(void)
     project_apply();
     lcd_fill(0, 0, 240, 240, 0);
     ui_init();
+    quilt_ok = 0;                                 /* (1.8: a script asks for the quilt, `quilt 1`) */
 }
 
 static void run_ms(uint32_t ms)
@@ -515,7 +549,7 @@ static void run_ms(uint32_t ms)
                 en_fx_in = fxb;
             }
 #endif
-            en_render(blk, 256, master * ui_gain_q12 >> 12);   /* (1.1) the sleep timer's fade, as the device */
+            en_render(blk, 256, (master * ui_gain_q12 >> 12) * ui_vol_q12 >> 12);   /* (1.1) the sleep timer's fade, as the device */
             seq_apart += en_loop_pos[0] != en_loop_pos[1];
 #ifdef EN_WEB
             web_audio(blk, 256);
@@ -608,7 +642,15 @@ static int expect(const char *what, const char *val)
         got = ui.view;
     else if (!strcmp(what, "light"))              /* (1.4.1) the screen: 0 dark, 1 light; 10 more when the colours in
                                                    * use aren't the ones it asks for */
-        got = proj.light + (kpal != KPAL[proj.light != 0] ? 10 : 0);
+        got = proj.light + (kpal != KPAL[screen_light()] ? 10 : 0);
+    else if (!strcmp(what, "lit"))                /* (packs) the screen as it is now: 1 white */
+        got = screen_light();
+    else if (!strcmp(what, "bank"))               /* (packs) 0 the eight, 1 the pack's */
+        got = bank;
+    else if (!strcmp(what, "pack"))               /* a pack installed */
+        got = pack_have();
+    else if (!strcmp(what, "pname"))              /* the piece playing: its name's first letter */
+        got = piece_name(proj.piece)[0];
     else if (!strcmp(what, "piece"))
         got = proj.piece;
     else if (!strcmp(what, "pool"))               /* the scale, relative to the root (hex ok) */
@@ -639,13 +681,16 @@ static int expect(const char *what, const char *val)
         got = last_note[(atoi(what + 11) + 15) % 16];
     else if (!strncmp(what, "act", 3) && what[3] >= '0' && what[3] <= '4')   /* (BERLIN) actN: layer N's activity x100 */
         got = (int)(en_layer_act[what[3] - '0'] * 100.0f);
+    else if (!strcmp(what, "quilt"))              /* (1.8) the idle quilt on the screen */
+        got = quilt_on;
     else if (!strcmp(what, "pflash"))             /* (1.3) PERFORM's flash on the screen */
         got = pflash_showing();
     else if (!strcmp(what, "pfcontrast")) {       /* (1.3) the flash's colours whose black lettering reads under 4.5:1 */
         int k, c;
         got = 0;
         for (k = 0; k < PERF_N; k++) {
-            uint16_t q[2] = {pflash_col(k), proj.light ? K_BG : K_PANEL};   /* (1.4.1) light: its lettering is K_BG, white */
+            uint16_t q[2] = {pflash_col(k), screen_light() ? K_BG : K_PANEL};   /* (1.4.1) light: its lettering is K_BG, white;
+                                                             * (1.8) light as shown, not the setting: Auto is 2 */
             double l[2];
             for (c = 0; c < 2; c++) {
                 double ch[3] = {(q[c] >> 11) / 31.0, ((q[c] >> 5) & 63) / 63.0, (q[c] & 31) / 31.0};
@@ -654,7 +699,7 @@ static int expect(const char *what, const char *val)
                     ch[i] = ch[i] <= 0.03928 ? ch[i] / 12.92 : pow((ch[i] + 0.055) / 1.055, 2.4);
                 l[c] = 0.2126 * ch[0] + 0.7152 * ch[1] + 0.0722 * ch[2];
             }
-            got += (proj.light ? (l[1] + 0.05) / (l[0] + 0.05) : (l[0] + 0.05) / (l[1] + 0.05)) < 4.5;
+            got += (screen_light() ? (l[1] + 0.05) / (l[0] + 0.05) : (l[0] + 0.05) / (l[1] + 0.05)) < 4.5;
         }
     } else if (!strcmp(what, "pffit")) {          /* (1.3) the names and lines wider than the flash allows */
         int k;
@@ -730,8 +775,8 @@ static int expect(const char *what, const char *val)
     else if (!strcmp(what, "layoutclash")) {      /* (the user, 2026-10-28) the orbits round the chord (and its ring)
                                                   * against what is round them, in the main canvas: the page's name,
                                                   * its dots and the user's name (top right), the section,
-                                                  * hold and lock (top left), the meters, the ECHO meter and its word,
-                                                  * the lanes; the places a dot would touch (0: none) */
+                                                  * hold and lock (top left), the ECHO meter and its word, the
+                                                  * layers' rows under it; the places a dot would touch (0: none) */
         int v, k;
         int32_t pw = 0;
         char pn[16];
@@ -744,16 +789,16 @@ static int expect(const char *what, const char *val)
         for (v = 0; v < (int)(sizeof RX / sizeof RX[0]); v++)
             for (k = 0; k < 720; k++) {
                 const double a = 6.283185307 * k / 720.0;
-                const int32_t x = CX + (int32_t)lrint(RX[v] * cos(a)), y = CY + (int32_t)lrint(RY[v] * sin(a));
+                const int32_t x = SCX + (int32_t)lrint(RX[v] * cos(a)), y = SCY + (int32_t)lrint(RY[v] * sin(a));
                 const int32_t x0 = x - 2, x1 = x + 2, y0 = y - 2, y1 = y + 2;   /* (a dot, 3 px, and a pixel clear) */
                 int bad = (x1 >= 232 - pw - 6 - text_w(&FONT_XS, "SOLO") && y0 <= 12 + FONT_B.h)   /* the page's name,
                                                                        * SOLO, the user's name */
                     || (x1 >= 212 - NROUND * 6 && y0 <= 36)            /* the page's dots */
                     || (x0 <= 8 + text_w(&FONT_XS, "EMERGE") + 6 + text_w(&FONT_XS, "hold") + 6 + text_w(&FONT_XS, "lock")
                         && y0 <= 2 + FONT_XS.h)                        /* the section, hold, lock */
-                    || (x0 <= 52 && y0 <= 90)                          /* the meters, the bars under the section */
-                    || (x1 >= 216 - text_w(&FONT_XS, "ECHO") - 2 && y0 <= 90 && y1 >= 30)   /* ECHO */
-                    || y1 >= 104;                                      /* the lanes */
+                    || (x0 <= 52 && y0 <= 28)                          /* the bars under the section */
+                    || y1 >= 104                                       /* the filter's line, ECHO under it */
+                    || x0 <= 126 || x1 >= 238;                         /* (1.9) the harp and its strings' names; the edge */
                 if (bad && !got)
                     printf("  layoutclash: ellipse %d at (%d, %d)\n", v, (int)x, (int)y);
                 got += bad;
@@ -942,6 +987,22 @@ static int expect(const char *what, const char *val)
         got = (int)en_bars;
     else if (!strcmp(what, "ext"))
         got = en_ext;
+    else if (!strcmp(what, "chordcc"))            /* (SESH) the last chord said to a follower: kind * 12 + root */
+        got = (int)chordcc_last;
+    else if (!strcmp(what, "chordccs"))
+        got = (int)chordcc_count;
+    else if (!strcmp(what, "following"))          /* (SESH) the chords are a leader's */
+        got = en_following;
+    else if (!strcmp(what, "vol"))                /* (SESH) the volume CC 7 set, Q12 */
+        got = (int)ui_vol_q12;
+    else if (!strncmp(what, "voice", 5) && what[5] >= '0' && what[5] <= '3' && !what[6])
+        got = en_voice_now(what[5] - '0');        /* (SESH) voiceL: the voice layer L sounds (0 Drone, 1 Sequence, 2 Lead,
+                                                   * 3 Sequence 2: its parameter's value, the engine's) */
+    else if (!strcmp(what, "keys"))               /* (SESH) the layer the keys play: 0 Lead, 1 Sequence, 2 Sequence 2 */
+        got = en_keys_layer;
+    else if (!strcmp(what, "keyvoice"))           /* (SESH) the last pluck the keys played: its voice (SV_*: 6 Harp,
+                                                   * 9 Bodhran; 255 none) */
+        got = en_pl_key_voice;
     else if (!strcmp(what, "midi_out"))
         got = (int)midi_out_count;
     else if (!strcmp(what, "pad_level"))
@@ -960,6 +1021,10 @@ static int expect(const char *what, const char *val)
         for (l = 0; l < EN_NLOOP; l++)
             for (i = 0; i < EN_LOOP_MAX; i++)
                 got += en_loop_note[l][i] >= 0;
+    } else if (!strncmp(what, "pt", 2) && what[2] >= '0' && what[2] <= '3' && what[3] == '.') {
+        uint8_t pb[EN_PATCH_N];                  /* (1.6) ptL.I: layer L's Patch, its byte I (as a signed byte) */
+        en_patch_get(what[2] - '0', pb);
+        got = (int8_t)pb[atoi(what + 4) % EN_PATCH_N];
     } else if (!strncmp(what, "par", 3)) {        /* parN: parameter N (amb.h P_*) */
         int k = atoi(what + 3);
         if (k < 0 || k >= P_NPARAMS) {
@@ -1014,7 +1079,8 @@ static int link_command(const char *name, const char *line)
         {"perf", LK_PERF, "11"}, {"forget", LK_FORGET, ""}, {"keys", LK_KEYS, "4"}, {"buttons", LK_BUTTONS, "2"},
         {"undo", LK_UNDO, ""}, {"redo", LK_REDO, ""}, {"save", LK_SAVE, ""}, {"voice", LK_VOICE, "22"}, {"copy", LK_COPY, "11"},
         {"swap", LK_SWAP, "11"}, {"reset", LK_RESET, "1"}, {"open", LK_OPEN, "1"}, {"read", LK_READ, "2"}, {"begin", LK_BEGIN, "1"},
-        {"write", LK_WRITE, "2"}, {"commit", LK_COMMIT, "3"}, {"nonsense", 60, ""},
+        {"write", LK_WRITE, "2"}, {"commit", LK_COMMIT, "3"}, {"bank", LK_BANK, "1"}, {"patch", LK_PATCH, "12222222222222222"},
+        {"nonsense", 60, ""},
     };
     uint32_t i, n = 0;
     if (!strcmp(name, "again"))
@@ -1112,6 +1178,136 @@ static void link_write(int area, int sumbad)
     a[0] = (uint8_t)(sum & 0x7Fu), a[1] = (uint8_t)(sum >> 7 & 0x7Fu), a[2] = (uint8_t)(sum >> 14 & 0x7Fu);
     link_send_op(LK_COMMIT, a, 3);
 }
+
+#ifndef EN_WEB
+/* (RUN4 CTL) RUN4's side, for the scenarios: its frames made with the SDK's codec, given to app/run4.c as the
+ * firmware's main loop gives them (the bytes between F0 and F7) */
+static void r4h_text(char *d, const char *s)     /* '_' a space; 24 characters at most */
+{
+    int i;
+    for (i = 0; i < R4P_STR_MAX && s[i]; i++)
+        d[i] = s[i] == '_' ? ' ' : s[i];
+    d[i] = 0;
+}
+static void r4h_send(const r4p_msg_t *m)
+{
+    uint8_t f[R4P_FRAME_MAX + 2];
+    size_t n = r4p_encode(f, sizeof f, m);
+    if (n >= 6u)
+        run4_frame(f + 1, (uint32_t)(n - 2u));
+}
+static int r4h_host(const char *line)            /* 0: done */
+{
+    static r4p_msg_t m;
+    char what[32] = {0}, t[64] = {0};
+    int x = 0, y = 0, z = 0, w = 0;
+    sscanf(line, "%*s %31s", what);
+    memset(&m, 0, sizeof m);
+    if (!strcmp(what, "ack")) {
+        m.cmd = R4P_HELLO_ACK;
+        m.u.ack.proto = R4P_VER;
+        m.u.ack.minor = R4P_MINOR;
+    } else if (!strcmp(what, "page")) {          /* run4 page [TITLE]: a page of four, one of each kind */
+        static const char *const NAME[4] = {"CUTOFF", "PAN", "WAVE", "SYNC"}, *const TEXT[4] = {"62%", "L12", "Saw", "On"};
+        static const uint8_t KIND[4] = {R4P_KIND_UNI, R4P_KIND_BI, R4P_KIND_ENUM, R4P_KIND_TOGGLE};
+        static const uint16_t VAL[4] = {10158, 6000, 4u << 7 | 2u, 1};
+        int i;
+        m.cmd = R4P_PAGE;
+        if (sscanf(line, "%*s %*s %63s", t) == 1)
+            r4h_text(m.u.page.title, t);
+        else
+            r4h_text(m.u.page.title, "Synth_1");
+        r4h_text(m.u.page.track, "Track_1");
+        m.u.page.r = 20, m.u.page.g = 90, m.u.page.b = 127;
+        m.u.page.page_count = 3, m.u.page.bank_count = 1;
+        for (i = 0; i < 4; i++) {
+            r4h_text(m.u.page.slot[i].name, NAME[i]);
+            r4h_text(m.u.page.slot[i].text, TEXT[i]);
+            m.u.page.slot[i].kind = KIND[i];
+            m.u.page.slot[i].value = VAL[i];
+        }
+        m.u.page.v12 = 1;
+        m.u.page.cursor = R4P_CURSOR_NONE;
+        r4h_text(m.u.page.path, "Synth_>_Filter");
+    } else if (!strcmp(what, "value") || !strcmp(what, "big")) {   /* run4 value|big SLOT V TEXT */
+        m.cmd = R4P_VALUE;
+        if (sscanf(line, "%*s %*s %d %d %63s", &x, &y, t) != 3)
+            return 1;
+        m.u.value.slot = (uint8_t)x, m.u.value.value = (uint16_t)y;
+        r4h_text(m.u.value.text, t);
+        m.u.value.flags = what[0] == 'b' ? R4P_VF_BIG : 0;
+    } else if (!strcmp(what, "list")) {          /* run4 list SEL: twelve presets, from the window holding SEL */
+        int i;
+        if (sscanf(line, "%*s %*s %d", &x) != 1)
+            x = 0;
+        m.cmd = R4P_LIST;
+        r4h_text(m.u.list.title, "PRESETS");
+        m.u.list.r = 120, m.u.list.g = 60, m.u.list.b = 20;
+        m.u.list.total = 12, m.u.list.sel = (uint8_t)x, m.u.list.first = (uint8_t)(x < 7 ? 0 : 5), m.u.list.n = 7;
+        for (i = 0; i < 7; i++)
+            snprintf(m.u.list.item[i], sizeof m.u.list.item[i], "Preset %d", m.u.list.first + i + 1);
+    } else if (!strcmp(what, "close")) {
+        m.cmd = R4P_LIST;
+    } else if (!strcmp(what, "toast")) {         /* run4 toast TEXT [DUR100MS] */
+        m.cmd = R4P_TOAST;
+        if (sscanf(line, "%*s %*s %63s %d", t, &x) < 1)
+            return 1;
+        r4h_text(m.u.toast.text, t);
+        m.u.toast.dur100ms = (uint8_t)x;
+    } else if (!strcmp(what, "status")) {        /* run4 status BPM10 BAR BEAT FLAGS */
+        if (sscanf(line, "%*s %*s %d %d %d %d", &x, &y, &z, &w) != 4)
+            return 1;
+        m.cmd = R4P_STATUS;
+        m.u.status.bpm10 = (uint16_t)x, m.u.status.bar = (uint16_t)y;
+        m.u.status.beat = (uint8_t)z, m.u.status.flags = (uint8_t)w;
+    } else if (!strcmp(what, "leds")) {          /* run4 leds BTN STATE: one button's (the rest off) */
+        if (sscanf(line, "%*s %*s %d %d", &x, &y) != 2 || x < 0 || x >= R4P_NBTN)
+            return 1;
+        m.cmd = R4P_LEDS;
+        m.u.leds.btn[x] = (uint8_t)y;
+    } else if (!strcmp(what, "usb")) {           /* run4 usb 0|1: the cable */
+        if (sscanf(line, "%*s %*s %d", &x) != 1)
+            return 1;
+        r4h_usb = x;
+        return 0;
+    } else if (!strcmp(what, "zero")) {          /* the counts start again */
+        memset(r4h_got, 0, sizeof r4h_got);
+        r4h_btn = r4h_enc = r4h_mode = -1;
+        r4h_pkts = r4h_pkt = 0;
+        return 0;
+    } else
+        return 1;
+    r4h_send(&m);
+    return 0;
+}
+static int r4h_expect(const char *line)          /* 1: as said */
+{
+    char what[32] = {0};
+    int x = 0, y = 0;
+    const int n = sscanf(line, "%*s %31s %d %d", what, &x, &y);
+    if (!strcmp(what, "got"))                    /* got CMD MIN: at least MIN frames of a command (decimal) */
+        return n == 3 && r4h_got[x & 127] >= (uint32_t)y;
+    if (!strcmp(what, "none"))                   /* none CMD */
+        return r4h_got[x & 127] == 0;
+    if (!strcmp(what, "btn"))                    /* btn ID STATE: the last button frame */
+        return r4h_btn == x && r4h_btn_down == y;
+    if (!strcmp(what, "enc"))                    /* enc ID SIGN: the last knob frame, its direction */
+        return r4h_enc == x && (y > 0 ? r4h_enc_delta > 0 : r4h_enc_delta < 0);
+    if (!strcmp(what, "on"))                     /* on NOTE: the last note was this note's note-on, channel 1 */
+        return (r4h_pkt & 0xFFFFu) == 0x9009u && (int)(r4h_pkt >> 16 & 127u) == x && (r4h_pkt >> 24) != 0;
+    if (!strcmp(what, "off"))
+        return (r4h_pkt & 0xFFFFu) == 0x8008u && (int)(r4h_pkt >> 16 & 127u) == x;
+    if (!strcmp(what, "notes"))                  /* notes N: packets sent */
+        return r4h_pkts == (uint32_t)x;
+    if (!strcmp(what, "mode"))                   /* mode M: the last HELLO's (0 controller, 1 local: the SDK's) */
+        return r4h_mode == x;
+    if (!strcmp(what, "on_mode"))                /* on_mode 0|1: RUN4's mode on the FM-1 */
+        return run4_on() == x;
+    if (!strcmp(what, "connected"))
+        return r4.connected == x;
+    return 0;
+}
+#endif
 
 int main(int argc, char **argv)
 {
@@ -1220,6 +1416,23 @@ int main(int argc, char **argv)
             if (c[0])
                 dy.t = (uint32_t)((uint64_t)dy.span * strtoul(c, 0, 0) / 1000u), dy.calc = 0;
         }
+        else if (!strcmp(cmd, "par"))            /* (1.6) par N V: a setting by its number, past the knobs */
+            en_set(atoi(a), atoi(b));
+        else if (!strcmp(cmd, "enmute"))         /* (1.6) enmute MASK: EN_M_*'s sum, to hear a layer alone */
+            en_mute((uint32_t)atoi(a));
+        else if (!strcmp(cmd, "patch")) {        /* (1.6) patch L v,v,..: layer L's Patch (the rest its plain one's) */
+            uint8_t pb[EN_PATCH_N];
+            const char *q = b;
+            int k = 0, l = atoi(a);
+            en_patch(l, 0);
+            en_patch_get(l, pb);
+            while (*q && k < EN_PATCH_N) {
+                pb[k++] = (uint8_t)strtol(q, (char **)&q, 10);
+                if (*q == ',')
+                    q++;
+            }
+            en_patch(l, pb);
+        }
         else if (!strcmp(cmd, "setlist"))        /* (1.4) setlist MASK: the pieces left out, a bit each */
             ui.jr_out = (uint8_t)strtoul(a, 0, 0);
         else if (!strcmp(cmd, "midi")) {
@@ -1250,6 +1463,15 @@ int main(int argc, char **argv)
         } else if (!strcmp(cmd, "linkkeep")) {     /* the last read, kept: what `linkwrite` sends, `lsame` compares */
             memcpy(lc.wr, lc.rd, sizeof lc.wr);
             lc.wr_len = lc.rd_len;
+        } else if (!strcmp(cmd, "linkfile")) {     /* (packs) a file as what's kept (`linkfile none`: nothing) */
+            FILE *f = strcmp(a, "none") ? fopen(a, "rb") : 0;
+            lc.wr_len = f ? (uint32_t)fread(lc.wr, 1, sizeof lc.wr, f) : 0u;
+            if (f)
+                fclose(f);
+            else if (strcmp(a, "none")) {
+                printf("line %d: no file %s\n", lineno, a);
+                return 2;
+            }
         } else if (!strcmp(cmd, "linkpoke")) {     /* a byte of what's kept: to test the checks */
             int at = 0, v = 0;
             sscanf(line, "%*s %d %d", &at, &v);
@@ -1266,6 +1488,8 @@ int main(int argc, char **argv)
             mark_pool = proj.pool;
         } else if (!strcmp(cmd, "peakreset"))
             peak_out = 0.0f, memset(notes_ch, 0, sizeof notes_ch), seq_apart = 0;
+        else if (!strcmp(cmd, "quilt"))           /* (1.8) the idle quilt: 1 allowed (the tests keep it off) */
+            quilt_ok = (uint8_t)atoi(a);
         else if (!strcmp(cmd, "shot")) {
             snprintf(out, sizeof out, "%s/%s", dir, a);
             png_write(out);
@@ -1282,6 +1506,16 @@ int main(int argc, char **argv)
             for (i = 0; i < 11; i++)
                 printf("%c", (lit_keys >> BLACK_K[i] & 1u) ? '#' : '.');
             printf("\n");
+#ifndef EN_WEB
+        } else if (!strcmp(cmd, "run4")) {         /* (RUN4 CTL) RUN4's side: r4h_host */
+            if (r4h_host(line)) {
+                printf("line %d: run4 %s?\n", lineno, a);
+                return 2;
+            }
+        } else if (!strcmp(cmd, "run4expect")) {
+            if (!r4h_expect(line))
+                printf("FAIL line %d: %s", lineno, line), fails++;
+#endif
         } else if (!strcmp(cmd, "expect"))
             fails += expect(a, b);
         else if (!strcmp(cmd, "film")) {
@@ -1323,6 +1557,13 @@ int main(int argc, char **argv)
                 return 2;
             }
             plat_store_save(OBJ_PROJ, fb, (uint32_t)got);
+        } else if (!strcmp(cmd, "storedump")) {  /* the saved project out to a file (a fixture for a later format) */
+            FILE *f = store_len[OBJ_PROJ] > 0 ? fopen(a, "wb") : NULL;
+            if (!f || fwrite(store[OBJ_PROJ], 1, (size_t)store_len[OBJ_PROJ], f) != (size_t)store_len[OBJ_PROJ]) {
+                printf("line %d: nothing saved, or no file %s\n", lineno, a);
+                return 2;
+            }
+            fclose(f);
         } else if (!strcmp(cmd, "orphans")) {   /* (BERLIN) every knob on every page the buttons reach changes the
                                                   * sound or the MIDI, its lowest against its highest (alone in a
                                                   * scenario: it leaves the engine reset) */

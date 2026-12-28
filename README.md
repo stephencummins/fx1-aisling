@@ -2,7 +2,7 @@
 
 <img src="docs/card-fx1.png" width="240" height="240" alt="AISLING FX-1: a gold 8-bit harp on green, with FX beside it">
 
-**[Download 1.1](https://github.com/stephencummins/fx1-aisling/releases/tag/v1.1)** · **[Manual](docs/FX1.md)** ·
+**[Download 1.2](https://github.com/stephencummins/fx1-aisling/releases/tag/v1.2)** · **[Manual](docs/FX1.md)** ·
 **[Controls](docs/img/fx1-controls.svg)** · **[AISLING](https://aisling.stephen8n.com/)**
 
 By CU_STE · [www.stephen8n.com](https://www.stephen8n.com)
@@ -18,14 +18,14 @@ the computer can record it. It needs no driver: it is a standard USB audio devic
 It is [AISLING](https://github.com/stephencummins/fm1-aisling) with its voices taken out: no harps, no drone, no flute,
 only what the computer sends. The same source builds both; `--fx` builds this one.
 
-**Status: 1.1.** FX-1 1.0 has run on one FM-1 (the first flash chip) with a Mac playing through it:
-no gaps, no lost packets, and it sounds right. The 1.0 package has gone on over AISLING 1.4 and over the stock
-firmware (V16), and AISLING 1.4 back over it. 1.1 is 1.0 with a light screen to choose (the Journey page's Screen:
-Dark, or Light, the same colours deeper, on white; saved) and the knob strip's dividers moved clear of the names;
-the sound is 1.0's. 1.1 has gone on one FM-1 over AISLING 1.4.1 its screen looked right, and a computer's sound played through its effects.
-1.1 has also gone on a newer FM-1 (the second flash chip, `0xB36014`) over AISLING 1.5, and works there; AISLING 1.5
-went back over it with its saved pieces and its sound pack as they were.
-Not yet known: the latency, a long session, other computers. The [manual](docs/FX1.md#8-what-has-been-tried) keeps the list.
+**New in 1.2: no computer needed.** A microphone or an instrument can go in through a USB sound card instead (Setup's
+Input: Card). The FM-1 gives the card no power, so it takes a USB-C charge splitter and a charger, or a powered hub.
+How to: [the manual](docs/FX1.md#a-sound-card-instead-of-a-computer).
+
+**Status: 1.2.** The new input, AISLING's new look and the quilt of gnomes; the effects are 1.1's. The release has run on
+one FM-1 (the first flash chip) with a Mac's sound, and a test build of the same code on another (the second flash chip), with a
+Mac's sound and with a microphone through one sound card. 1.0 and 1.1 ran on an FM-1 before it. Not yet known: the latency, a long session, other computers and other sound cards. The
+[manual](docs/FX1.md#8-what-has-been-tried) keeps the list.
 
 **Saved settings.** FX-1 is AISLING underneath, so it saves where AISLING does, in AISLING's own format, and reads
 what AISLING saved: it starts on the piece AISLING was playing, with that piece's echo and reverb, and a save in FX-1
@@ -50,7 +50,7 @@ program change chooses a piece (and with it the echo's and the reverb's settings
 | REC | A tap: hold (the echo and the plate repeat what they have); held: the effects grid on the white keys |
 | PLAY | Play / rest: the sound comes through either way; playing, the Filter and the echo drift a little by themselves |
 | PRESETS | The piece underneath: its echo and reverb settings and its tempo, which the echo's time counts in |
-| GLO | Setup (MIDI out, Save, the sleep timer). Held: save |
+| GLO | Setup (Input: a computer or a sound card, MIDI out, Save, the sleep timer). Held: save |
 
 The voices' pages (ENV, ARP, LFO, SEQ, SAVE, EDIT) are still there and change nothing you can hear. The screen shows
 the sound coming in: its state (NO COMPUTER, NOTHING SENT YET, OPEN, NO PACKETS, PLAYING), the level left and right,
@@ -59,17 +59,17 @@ and the stream's counts. The [manual](docs/FX1.md) has every control, key and co
 ## Installing
 
 Install it from Chrome or Edge on [its install page](https://aisling.stephen8n.com/fx1/install/). Or download
-`aislingfx-1.1.fwsc` from [the 1.1 release](https://github.com/stephencummins/fx1-aisling/releases/tag/v1.1)
+`aislingfx-1.2.fwsc` from [the 1.2 release](https://github.com/stephencummins/fx1-aisling/releases/tag/v1.2)
 and install it over AISLING, another firmware or the stock one with the command-line installer, which is in this
 repository (Python 3 with mido and python-rtmidi; the FM-1 connected by USB):
 
 ```
 git clone https://github.com/stephencummins/fx1-aisling
 pip3 install mido python-rtmidi
-python3 fx1-aisling/tools/fm1_install.py aislingfx-1.1.fwsc
+python3 fx1-aisling/tools/fm1_install.py aislingfx-1.2.fwsc
 ```
 
-Its identity is FM-1_391 and six digits (1.1 is FM-1_391010100), so The Firmware Hub and AISLING's web installer
+Its identity is FM-1_391 and six digits (1.2 is FM-1_391010200), so The Firmware Hub and AISLING's web installer
 don't take it for AISLING. To go back, install AISLING from its [web installer](https://aisling.stephen8n.com/install/),
 or the stock firmware ([Back to stock](https://aisling.stephen8n.com/install/#stock)).
 
@@ -79,7 +79,7 @@ The toolchain is AISLING's, NACHTFAHRT's and DUB-1's (see [BUILDING.md](BUILDING
 
 ```
 tests/run_tests.sh      # the engine, the platform, the app in a simulator, FX-1's own tests
-./build.sh --fx         # build/aislingfx-dev.fwsc (--release 1.1 --fx: build/aislingfx-1.1.fwsc)
+./build.sh --fx         # build/aislingfx-dev.fwsc (--release 1.2 --fx: build/aislingfx-1.2.fwsc)
 ./build.sh              # without --fx: AISLING, byte for byte
 ```
 

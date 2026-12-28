@@ -54,7 +54,7 @@ static void render_block(int32_t *o)                /* ALNK0: one half, measured
             spk_take(ibuf, REND_FRAMES);            /* the computer's sound, at this clock: the effects' input */
             en_fx_in = ibuf;
 #endif
-            en_render(o + 2u * k, REND_FRAMES, master_q12 * ui_gain_q12 >> 12);   /* (1.1) the sleep fade (ui.c) */
+            en_render(o + 2u * k, REND_FRAMES, (master_q12 * ui_gain_q12 >> 12) * ui_vol_q12 >> 12);   /* (1.1) the sleep fade (ui.c) */
 #if FELUCCA_UAC
             uac_tap(ubuf, REND_FRAMES);             /* the USB audio input: before MASTER, so at any volume */
 #endif
@@ -292,8 +292,12 @@ static void fm1_main(void)
         irq_restore(f);
         flash_ok = FL_JEDEC_OK(id);                 /* a 1 MiB part we know, else RAM only */
         flash_jedec = id & 0xFFFFFFu;               /* (the identity reply's bytes 24..26) */
-        if (flash_ok)
+        if (flash_ok) {
+            f = irq_save();
+            FL_FAR(fl_uid_ram)(flash_uid);          /* (SESH: the unique ID, ota.c's query 02) */
+            irq_restore(f);
             ota_boot_cleanup();
+        }
     }
     lcd_init();
     palette_set(1);
@@ -398,12 +402,8 @@ static void fm1_main(void)
                 enter_uboot("UBOOT");
             }
         }
-        {   /* a screen reader's SysEx (announce.c) and an editor's (app/link.c), before the updater looks */
-            const uint8_t *p;
-            uint32_t n;
-            if (ota_frame_get(&p, &n) && (ann_frame(p, n, fm1_ms) || link_frame(p, n, fm1_ms)))
-                ota_frame_done();
-        }
+        run4_pump();                                /* a screen reader's SysEx (announce.c), an editor's (app/link.c) and
+                                                     * RUN4's (app/run4.c), before the updater looks */
         ota_service();                              /* M-UPGRADE handshake (other SysEx is dropped) */
         if (usb.ota_req) {
             usb.ota_req = 0;

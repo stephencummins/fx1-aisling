@@ -66,11 +66,13 @@ fi
 run host-build sh host/build_host.sh
 if command -v node >/dev/null 2>&1; then
     run visualiser node tests/host/vis_test.mjs web/visualiser/index.html
+    run packfile sh -c "python3 tools/make_pack.py packs/saints-sinners.json >/dev/null && node tests/web/packfile_test.mjs"   # the page's pack reader against pk_check
 fi
 if command -v emcc >/dev/null 2>&1; then
     run emu sh -c "sh web/emu/build.sh >/dev/null && node tests/host/emu_test.mjs build/emu/amb.wasm"
     run app sh -c "sh web/app/build.sh >/dev/null && node tests/host/app_test.mjs build/app/amb.wasm"
 fi
+run pack python3 tools/make_pack.py packs/saints-sinners.json   # (scenario pack installs it)
 mkdir -p build/scenarios/fx                      # AISLING FX-1's screen, in each state of the stream from the computer
 for st in 0 1 2 3; do
     mkdir -p "build/scenarios/fx/$st"
@@ -79,6 +81,10 @@ done
 mkdir -p build/scenarios/fx/pedal                # .. a pedal's face
 run "scenario-fx-pedal" build/host/amb_host_fx tests/scenarios-fx/pedal.amb build/scenarios/fx/pedal
 run "scenario-fx-pedalsave" build/host/amb_host_fx tests/scenarios-fx/pedalsave.amb build/scenarios/fx/pedal
+run scenario-fx-quilt env AMB_FXSTATE=3 build/host/amb_host_fx tests/scenarios-fx/quilt.amb build/scenarios/fx/3   # the gnomes
+for st in 0 1 2; do                              # .. never over a message
+    run "scenario-fx-quilt-off-$st" env AMB_FXSTATE=$st build/host/amb_host_fx tests/scenarios-fx/quilt-off.amb "build/scenarios/fx/$st"
+done
 for st in 1 2 3 4; do                            # .. and with a USB sound card as the input
     mkdir -p "build/scenarios/fx/card$st"
     run "scenario-fx-card-$st" env AMB_FXCARD=$st build/host/amb_host_fx tests/scenarios-fx/card.amb "build/scenarios/fx/card$st"

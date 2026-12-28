@@ -12,9 +12,13 @@ said VOICE Organ
 expect par22 0
 turn ALGO -1
 wait 300
+said VOICE Patch
+expect par22 6
+turn ALGO -1
+wait 300
 said VOICE Choir
 expect par22 5
-turn ALGO 1
+turn ALGO 2
 wait 300
 said VOICE Organ
 expect par22 0
@@ -48,5 +52,5 @@ expect dirty 0
 expect store_writes >0
 reboot
 wait 500
-expect format 3
+expect format 5
 expect par22 5

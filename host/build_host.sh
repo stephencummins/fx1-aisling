@@ -10,10 +10,11 @@ mkdir -p build/gen build/host
 python3 tools/gen_words.py firmware/words.tsv web/words build/gen/ann_words.h >/dev/null
 $CC -O2 -ffp-contract=off -std=c99 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter \
     -DEN_HOST -Ifirmware/src -Ifirmware/src/dsp -Ibuild/gen -o build/host/amb_host host/amb_host.c \
-    firmware/src/dsp/amb.c -lm
+    firmware/src/dsp/amb.c \
+    firmware/src/run4ctl/run4ctl.c firmware/src/run4ctl/r4p.c -lm
 echo "host: build/host/amb_host"
 # AISLING FX-1, the same app with -DAISLING_FX (tools/build.py --fx): a tone for the computer's sound
 $CC -O2 -ffp-contract=off -std=c99 -Wall -Wextra -Wno-unused-function -Wno-unused-parameter -DAISLING_FX=1 \
     -DEN_HOST -Ifirmware/src -Ifirmware/src/dsp -Ibuild/gen -o build/host/amb_host_fx host/amb_host.c \
-    firmware/src/dsp/amb.c -lm
+    firmware/src/dsp/amb.c firmware/src/run4ctl/run4ctl.c firmware/src/run4ctl/r4p.c -lm
 echo "host: build/host/amb_host_fx"
