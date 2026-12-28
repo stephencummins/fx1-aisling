@@ -118,8 +118,9 @@ to **Card**; back to **Mac/PC** for any computer.
 - **The card.** An ordinary USB audio (class 1) input, 16-bit, 44.1 or 48 kHz, stereo or mono (a mono one plays on both
   sides). It works out the rate from what arrives.
 - **The sound comes out of the FM-1**, its headphone socket or speaker, not the card's.
-- While Input is Card there is no USB to a computer: no MIDI over USB, and no firmware update. It is never saved: the
-  FM-1 always starts on Mac/PC, so switching it off and on is enough to update it.
+- While Input is Card there is no USB to a computer: no MIDI over USB, and no firmware update. Hold
+  GLO half a second to save it with the rest, and the FM-1 starts on Card. If it finds no sound card in 20 seconds it
+  goes back to Mac/PC, so to update it, unplug the card, switch it off and on, and wait for that.
 - The screen says how it is going: NO SOUND CARD YET (check its power), NOT A SOUND CARD (nothing on it that this can
   use), TOO SLOW A DEVICE, WAITING FOR SOUND, or PLAYING with the card's name.
 

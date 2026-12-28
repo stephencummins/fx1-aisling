@@ -41,7 +41,8 @@ typedef struct {
                                          * Global. (The byte was spare: a save from before reads 0) */
     uint8_t bank;                        /* (packs) the bank playing as this was saved: 0 the eight, 1 the pack's.
                                          * Read from the eight's project only (OBJ_PROJ), at boot. (Spare before) */
-    uint8_t rsv[9];                      /* room to grow */
+    uint8_t rsv[8];                      /* room to grow */
+    uint8_t card;                        /* (AISLING FX-1) Input as it was saved: 1 a sound card (the byte was spare) */
     uint8_t pedal;                       /* (AISLING FX-1) the pedal in use, plus one; 0 = none ever kept (the byte was
                                           * spare, as the four below: a save from before reads 0) */
     int8_t ped[4];                       /* .. and its knobs as they were left */
@@ -73,6 +74,10 @@ void project_pedal(void);                /* (AISLING FX-1) the pedal and its kno
 void project_piece_reset(void);          /* the playing piece back to its recipe */
 
 void ui_init(void);
+#ifdef AISLING_FX
+extern uint8_t fx_card_keep;             /* Input as it is to be saved: 1 a sound card */
+void fx_card_boot(void);                 /* power-on, after ui_init: the card looked for, if it was saved so */
+#endif
 void ui_frame(void);
 void ui_input_only(void);
 int ui_dirty(void);

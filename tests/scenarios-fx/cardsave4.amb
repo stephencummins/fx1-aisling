@@ -1,0 +1,31 @@
+# (AISLING FX-1) Input saved on Card comes back, and stays while there is a card; saved on Mac/PC, so does that.
+wait 1500
+expect fxcard 0
+tap GLO
+wait 300
+spin K1 1
+wait 200
+expect fxcard 1
+expect dirty 1
+press GLO
+wait 800
+release GLO
+wait 300
+expect dirty 0
+reboot
+wait 1500
+expect fxcard 1
+wait 25000
+expect fxcard 1
+tap GLO
+wait 300
+spin K1 -1
+wait 200
+expect fxcard 0
+press GLO
+wait 800
+release GLO
+wait 300
+reboot
+wait 1500
+expect fxcard 0

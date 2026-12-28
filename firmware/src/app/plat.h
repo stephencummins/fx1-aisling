@@ -36,7 +36,7 @@ struct plat_fx {
     const char *name;                            /* its name, as it gives it ("" when it doesn't) */
 };
 void plat_fx(struct plat_fx *s);
-void plat_fx_card(int on);                       /* the sound from: 0 the computer, 1 a sound card; never saved */
+void plat_fx_card(int on);                       /* the sound from: 0 the computer, 1 a sound card */
 int plat_fx_is_card(void);
 #endif
 uint32_t plat_buttons(void);           /* held: bit B_* */

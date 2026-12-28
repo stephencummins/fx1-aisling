@@ -1,0 +1,29 @@
+# (AISLING FX-1) Input saved on Card and no card there: back to the computer after 20 s, and Card again at the next start.
+# Picked by hand it stays, card or no card.
+wait 1500
+expect fxcard 0
+tap GLO
+wait 300
+spin K1 1
+wait 200
+expect fxcard 1
+expect dirty 1
+press GLO
+wait 800
+release GLO
+wait 300
+expect dirty 0
+wait 25000
+expect fxcard 1
+reboot
+wait 15000
+expect fxcard 1
+wait 7000
+expect fxcard 0
+press GLO
+wait 800
+release GLO
+wait 300
+reboot
+wait 1500
+expect fxcard 1

@@ -265,6 +265,9 @@ int project_save(void)
 {
     int r;
     keep();
+#ifdef AISLING_FX
+    proj.card = fx_card_keep;
+#endif
     r = plat_store_save(proj_obj(), &proj, sizeof proj);
     if (off_dirty && (pack_n || bank)) {
         globals_to(&proj_off, &proj);

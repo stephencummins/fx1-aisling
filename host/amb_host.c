@@ -519,6 +519,9 @@ static void boot(void)
     project_apply();
     lcd_fill(0, 0, 240, 240, 0);
     ui_init();
+#ifdef AISLING_FX
+    fx_card_boot();
+#endif
     quilt_ok = 0;                                 /* (1.8: a script asks for the quilt, `quilt 1`) */
 }
 
@@ -972,6 +975,8 @@ static int expect(const char *what, const char *val)
     else if (!strcmp(what, "octring"))            /* the level ring showing: its layer + 1 (0: none) */
         got = oct_ring_on(plat_ms());
 #ifdef AISLING_FX
+    else if (!strcmp(what, "fxcard"))             /* (FX-1) 1: the port a host, for a sound card */
+        got = plat_fx_is_card();
     else if (!strcmp(what, "pedal"))              /* (FX-1) the pedal in use; pedN: its knob N (0 .. 3) */
         got = en_pedal;
     else if (!strncmp(what, "ped", 3))

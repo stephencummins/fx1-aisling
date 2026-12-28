@@ -353,6 +353,9 @@ static void fm1_main(void)
         lcd_sync();
     }
     ui_init();
+#ifdef AISLING_FX
+    fx_card_boot();
+#endif
 
     for (;;) {
         fm1_wdt_feed();

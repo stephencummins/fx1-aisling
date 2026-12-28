@@ -254,6 +254,10 @@ static const char *const KNOB_HELP[NVIEWS][4] = {   /* (BERLIN's, a row a view, 
     {"4/4, or nine: slip jig, aksak", "Notes in tune with the drone", "", ""},
 };
 #ifdef AISLING_FX
+#define FX_CARD_MS 20000u                        /* a start on Card: how long the card is looked for */
+uint8_t fx_card_keep;
+static uint8_t fx_card_wait;
+static uint32_t fx_card_t;
 /* a pedal's knobs in place of HOME's while it is in use */
 #define NPED EN_NPED
 static const char *const PED_NAME[NPED] = {"FX-1", "Undertoad"};
@@ -877,7 +881,10 @@ static void knob_set(int k, int v)
         return;                                  /* (not saved: full at every start) */
     } else if (k == K_FXIN) {
         plat_fx_card(v);
-        return;                                  /* (not saved: the computer at every start, so an update always works) */
+        fx_card_keep = (uint8_t)(v != 0);
+        fx_card_wait = 0;                        /* (picked by hand: it stays) */
+        ui.dirty = 1;                            /* (saved by GLO held) */
+        return;
 #endif
     } else if (k == K_MODE) {                    /* (the knob: the place in MODE_ORDER) */
         set_mode(MODE_ORDER[v]);
@@ -5883,6 +5890,33 @@ static uint32_t quilt_chord_now(void)
         h = hash(h, en_chord[i]);
     return h;
 }
+#ifdef AISLING_FX
+void fx_card_boot(void)
+{
+    fx_card_keep = proj.card == 1;
+    fx_card_wait = fx_card_keep;
+    fx_card_t = plat_ms();
+    plat_fx_card(fx_card_keep);
+}
+
+/* a start on Card that finds no sound card goes back to the computer, which can't see the FM-1 (or update it) until it
+ * does. What is saved stays as it was: the next start looks for the card again */
+static void fx_card_tick(void)
+{
+    struct plat_fx s;
+    if (!fx_card_wait)
+        return;
+    plat_fx(&s);
+    if (s.card == 4u)
+        fx_card_wait = 0;
+    else if (plat_ms() - fx_card_t >= FX_CARD_MS) {
+        fx_card_wait = 0;
+        plat_fx_card(0);
+        say("NO SOUND CARD", "BACK TO MAC/PC");
+    }
+}
+#endif
+
 /* each frame: 1 while the quilt has the screen (drawn here, a third of the frames) */
 static int quilt_tick(void)
 {
@@ -5937,6 +5971,9 @@ static int quilt_tick(void)
 void ui_frame(void)
 {
     pal_sync();
+#ifdef AISLING_FX
+    fx_card_tick();
+#endif
     if (run4_frame_tick())                       /* (RUN4 CTL) RUN4 has the panel and the screen */
         return;
     if (sleep_tick()) {                          /* (1.1) asleep: only waking, saving, the reader and the link */

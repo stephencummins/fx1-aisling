@@ -81,6 +81,9 @@ done
 mkdir -p build/scenarios/fx/pedal                # .. a pedal's face
 run "scenario-fx-pedal" build/host/amb_host_fx tests/scenarios-fx/pedal.amb build/scenarios/fx/pedal
 run "scenario-fx-pedalsave" build/host/amb_host_fx tests/scenarios-fx/pedalsave.amb build/scenarios/fx/pedal
+for st in 1 4; do                                # .. Input saved on Card: no card at the next start (1), and one (4)
+    run "scenario-fx-cardsave-$st" env AMB_FXCARD=$st build/host/amb_host_fx "tests/scenarios-fx/cardsave$st.amb" build/scenarios/fx/pedal
+done
 run scenario-fx-quilt env AMB_FXSTATE=3 build/host/amb_host_fx tests/scenarios-fx/quilt.amb build/scenarios/fx/3   # the gnomes
 for st in 0 1 2; do                              # .. never over a message
     run "scenario-fx-quilt-off-$st" env AMB_FXSTATE=$st build/host/amb_host_fx tests/scenarios-fx/quilt-off.amb "build/scenarios/fx/$st"
