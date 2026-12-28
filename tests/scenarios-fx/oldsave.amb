@@ -7,7 +7,7 @@ expect ped0 65
 expect ped1 85
 expect ped2 0
 expect ped3 70
-spin PRESET 1
+spin PRESET 4
 wait 300
 expect ped0 70
 expect ped1 100

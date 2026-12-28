@@ -13,7 +13,7 @@ wait 300
 expect ped0 0
 expect ped2 -50
 expect dirty 1
-spin PRESET 1
+spin PRESET 4
 wait 300
 expect pedal 2
 expect ped0 70
@@ -34,7 +34,7 @@ expect ped0 70
 expect ped1 0
 expect ped2 0
 expect ped3 100
-spin PRESET -1
+spin PRESET -4
 wait 300
 expect pedal 1
 expect ped0 0
@@ -47,11 +47,11 @@ release GLO
 wait 300
 expect ped0 75
 expect ped2 38
-spin PRESET 1
+spin PRESET 4
 wait 300
 expect ped1 0
 # Man-Moth: his Type is one of four, his Depth goes past the others' third knob; both kept
-spin PRESET 1
+spin PRESET 4
 wait 300
 expect pedal 3
 expect ped2 60
@@ -71,7 +71,7 @@ expect pedal 3
 expect ped0 2
 expect ped2 90
 # Pygmalion: his own four, kept too, and nobody else's moved
-spin PRESET 1
+spin PRESET 4
 wait 300
 expect pedal 4
 expect ped0 60
@@ -93,7 +93,7 @@ expect ped0 60
 expect ped1 0
 expect ped2 -50
 expect ped3 30
-spin PRESET -1
+spin PRESET -4
 wait 300
 expect ped0 2
 expect ped2 90

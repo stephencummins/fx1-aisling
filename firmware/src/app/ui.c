@@ -1094,6 +1094,21 @@ static void ped_pick(int p)                      /* a pedal, by PRESETS or by it
     ui.dirty = 1;
     say_as("PEDAL", PED_NAME[p], 0);             /* (no card: a pedal has its name on its face) */
 }
+#define PED_CLICKS 4                             /* (his word, 28 Dec: a pedal a click was too touchy) */
+static void ped_turn(int32_t e)                  /* PRESETS: four clicks a pedal; a stray click is forgotten after a pause,
+                                                  * or when the knob turns back */
+{
+    static int32_t acc;
+    static uint32_t last;
+    const uint32_t now = plat_ms();
+    int32_t n;
+    if (now - last > 1200u || (acc ^ e) < 0)
+        acc = 0;
+    last = now, acc += e;
+    n = acc / PED_CLICKS, acc %= PED_CLICKS;
+    if (n)
+        ped_pick((int)(((en_pedal - 1 + n % (NPED - 1)) + NPED - 1) % (NPED - 1)) + 1);
+}
 #endif
 static void set_piece(int i)                    /* the piece playing kept as it is; piece i as it was left */
 {
@@ -2535,7 +2550,7 @@ static void input(void)
                                                   * elsewhere nothing (no pages, no tempo: one knob, one job) */
 #ifdef AISLING_FX
         if (ui.view == V_SET)                    /* (FX-1: the list: the pedal) */
-            knob_set(K_JRP, ((en_pedal - 1 + (int)(e % (NPED - 1))) + NPED - 1) % (NPED - 1));
+            ped_turn(e);
 #else
         if (oct_layer(ui.view) >= 0)
             level_turn(oct_layer(ui.view), e);
@@ -2574,7 +2589,7 @@ static void input(void)
     }
     if ((e = plat_enc(EN_PRESET)) != 0) {
 #ifdef AISLING_FX                                /* (FX-1: the pedals, round and round) */
-        ped_pick(((en_pedal - 1 + (int)(e % (NPED - 1))) + NPED - 1) % (NPED - 1) + 1);
+        ped_turn(e);
 #else
         set_piece_ring((int)e);
 #endif

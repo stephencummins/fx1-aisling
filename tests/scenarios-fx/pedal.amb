@@ -18,7 +18,7 @@ wait 300
 spin K3 200
 wait 1000
 shot pluck.png
-spin PRESET 1
+spin PRESET 4
 wait 2500
 expect pedal 2
 shot snail.png
@@ -37,7 +37,7 @@ wait 100
 shot snail-dry.png
 wait 5000
 shot snail-dark.png
-spin PRESET 1
+spin PRESET 4
 wait 2500
 expect pedal 3
 expect ped0 0
@@ -59,7 +59,7 @@ spin K4 -200
 wait 3000
 expect ped2 0
 shot moth-ends.png
-spin PRESET 1
+spin PRESET 4
 wait 2500
 expect pedal 4
 expect ped0 60
@@ -78,16 +78,16 @@ shot pyg-tone.png
 spin K4 -200
 wait 100
 shot pyg-dry.png
-spin PRESET 1
+spin PRESET 4
 wait 300
 expect pedal 1
-spin PRESET -1
+spin PRESET -4
 wait 300
 expect pedal 4
-spin PRESET -1
+spin PRESET -4
 wait 300
 expect pedal 3
-spin PRESET -1
+spin PRESET -4
 wait 300
 expect pedal 2
 tapkey w2
@@ -105,3 +105,25 @@ expect pedal 2
 tapkey w5
 wait 300
 expect pedal 2
+# PRESETS: four clicks a pedal; a stray click is forgotten after a pause, or when the knob turns back
+spin PRESET 3
+wait 300
+expect pedal 2
+spin PRESET 1
+wait 300
+expect pedal 3
+spin PRESET 3
+wait 1500
+spin PRESET 1
+wait 300
+expect pedal 3
+spin PRESET 2
+spin PRESET -3
+wait 100
+expect pedal 3
+spin PRESET -1
+wait 300
+expect pedal 2
+spin PRESET 8
+wait 300
+expect pedal 4
