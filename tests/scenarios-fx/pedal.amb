@@ -60,8 +60,30 @@ wait 3000
 expect ped2 0
 shot moth-ends.png
 spin PRESET 1
+wait 2500
+expect pedal 4
+expect ped0 60
+shot pyg.png
+expect helpfit 0
+spin K1 200
+wait 100
+shot pyg-drive.png
+spin K2 -200
+wait 100
+shot pyg-fuzz.png
+spin K3 -100
+wait 100
+expect ped2 -50
+shot pyg-tone.png
+spin K4 -200
+wait 100
+shot pyg-dry.png
+spin PRESET 1
 wait 300
 expect pedal 1
+spin PRESET -1
+wait 300
+expect pedal 4
 spin PRESET -1
 wait 300
 expect pedal 3
@@ -71,6 +93,9 @@ expect pedal 2
 tapkey w2
 wait 300
 expect pedal 3
+tapkey w3
+wait 300
+expect pedal 4
 tapkey w0
 wait 300
 expect pedal 1

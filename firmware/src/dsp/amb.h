@@ -243,17 +243,19 @@ extern int32_t *en_usb_out;
 extern const int16_t *en_fx_in;
 extern int en_fx_dry;                            /* how much of it goes straight to the output, 0 .. 100 (100 at start);
                                                   * the echo and the plate are fed whatever this says, so 0 is all wet */
-#define EN_NPED 4                                /* (none, Undertoad, Snail, Man-Moth) */
+#define EN_NPED 5                                /* (none, Undertoad, Snail, Man-Moth, Pygmalion) */
 #define EN_MOTH 3
+#define EN_PYG 4
 #define EN_PED_LO(p, i) ((i) == 2 && (p) != EN_MOTH ? -50 : 0)       /* a knob's ends: Man-Moth's first is its Type, */
 #define EN_PED_HI(p, i) ((p) == EN_MOTH ? (i) ? 100 : 3 : (i) == 2 ? 50 : 100)   /* .. its third goes from nothing up */
 extern const int8_t EN_PED_DEF[EN_NPED][4];      /* the pedals' knobs as they come */
-extern int en_pedal;                             /* the pedal in use: 0 none (the piece's echo and plate), 1 Undertoad, 2 Snail, 3 Man-Moth */
+extern int en_pedal;                             /* the pedal in use: 0 none (the piece's echo and plate), 1 Undertoad, 2 Snail, 3 Man-Moth, 4 Pygmalion */
 extern int en_ped_k[EN_NPED][4];                 /* each one's own knobs, 0 .. 100, the third -50 .. 50. Undertoad: Sink, Decay,
                                                   * Wah, Dry; Snail: Hold, Fade, Tone, Dry; Man-Moth: Type (chorus, flanger, phaser,
-                                                  * tremolo), Speed, Depth, Dry */
+                                                  * tremolo), Speed, Depth, Dry; Pygmalion: Drive, Fuzz, Tone, Dry */
 #define en_ped en_ped_k[en_pedal]                /* the ones in use */
-extern float en_ped_wah;                         /* the second meter, 0 .. 1: Undertoad's wah, heel to toe; what Snail holds; Man-Moth's sway */
+extern float en_ped_wah;                         /* the second meter, 0 .. 1: Undertoad's wah, heel to toe; what Snail holds; Man-Moth's sway;
+                                                  * how hard Pygmalion bites */
 extern volatile uint8_t en_ped_key;              /* Snail's keys: 1 catch what sounds now and keep it, 2 let it go */
 extern uint8_t en_ped_kept;                      /* .. a chord caught by the key: kept till it is let go */
 extern float en_fx_level[2];                     /* its peak, L and R, 0 .. 1 of full scale, falling slowly: the meters */

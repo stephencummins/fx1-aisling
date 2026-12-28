@@ -279,16 +279,17 @@ static uint8_t fx_card_wait;
 static uint32_t fx_card_t;
 /* a pedal's knobs in place of HOME's while it is in use */
 #define NPED EN_NPED
-static const char *const PED_NAME[NPED] = {"FX-1", "Undertoad", "Snailmale", "Man-Moth"};
+static const char *const PED_NAME[NPED] = {"FX-1", "Undertoad", "Snailmale", "Man-Moth", "Pygmalion"};
 static const char *const MOTH_TYPE[4] = {"Chorus", "Flange", "Phase", "Trem"};
 static const char *const PED_LABEL[NPED][4] = {{0}, {"Sink", "Decay", "Wah", "Dry"}, {"Hold", "Fade", "Tone", "Dry"},
-                                                 {"Type", "Speed", "Depth", "Dry"}};
+                                                 {"Type", "Speed", "Depth", "Dry"}, {"Drive", "Fuzz", "Tone", "Dry"}};
 static const char *const PED_HELP[NPED][4] = {{0},
     {"How far the tail sinks: 100, an octave", "How long the tail rings",
      "Left rocks slowly, right by the pluck", "The sound itself; 0 is all wet"},
     {"How loud the held chord is", "How long it lasts; 100, for ever",
      "Left dark, right bright", "The sound itself; 0, the drone alone"},
-    {"Chorus, flange, phase, tremolo", "How fast it sways", "How far it sways; 0, not at all", "The sound itself; 0 is all wet"}};
+    {"Chorus, flange, phase, tremolo", "How fast it sways", "How far it sways; 0, not at all", "The sound itself; 0 is all wet"},
+    {"How hard it is pushed", "Left warm and round, right buzzing", "Left dark, right bright", "The clean sound under it"}};
 /* its own colours, by night and by day alike: soft ones on a light panel, 0xRRGGBB, shaded and dithered to the screen's
  * 565 so a gradient has no bands */
 static const struct {
@@ -302,6 +303,8 @@ static const struct {
      RGB(200, 144, 150), RGB(216, 164, 168), RGB(208, 96, 74), RGB(136, 78, 180)},
     {0x64646E, 0x0A0A0E, RGB(244, 244, 248), RGB(255, 255, 255), RGB(236, 236, 242), RGB(28, 28, 34), RGB(150, 150, 160),
      RGB(20, 20, 24), RGB(40, 40, 46), RGB(200, 200, 208), RGB(255, 255, 255)},
+    {0xEAF2FC, 0x9FB8DC, RGB(28, 36, 84), RGB(204, 40, 82), RGB(168, 100, 16), RGB(146, 164, 198), RGB(250, 252, 255),
+     RGB(130, 152, 190), RGB(152, 172, 206), RGB(206, 96, 120), RGB(214, 92, 128)},
 };
 #define PED_S PED_SKIN[en_pedal]
 static const char *const PED_NO[8] = {"1", "2", "3", "4", "5", "6", "7", "8"};
@@ -4719,6 +4722,8 @@ static void draw_ped(uint32_t now)
         ped_meter(128, "WAH", en_ped[2] ? en_ped_wah : 0.0f, PED_S.in2);
     else if (en_pedal == EN_MOTH)
         ped_meter(128, "SWAY", en_ped_wah, PED_S.in2);
+    else if (en_pedal == EN_PYG)
+        ped_meter(122, "BITE", en_ped_wah, PED_S.in2);
     else
         ped_meter(122, "HOLD", en_ped_wah, PED_S.in2);
     draw_oct(now);
@@ -4907,6 +4912,105 @@ static void ped_moth(uint32_t trip)              /* Man-Moth's: his name, a city
     cv_text(12, 12, &FONT_UM, "MAN-MOTH", PED_INK);
     cv_text(13, 12, &FONT_UM, "MAN-MOTH", PED_INK);
 }
+static uint32_t pyg_col(uint32_t a, uint32_t b, int32_t k)   /* marble a -> pink b, k 0..8 */
+{
+    uint32_t c = 0;
+    int32_t s;
+    for (s = 0; s < 24; s += 8) {
+        const int32_t x = (int32_t)(a >> s & 255u), y = (int32_t)(b >> s & 255u);
+        c |= (uint32_t)(x + (y - x) * k / 8) << s;
+    }
+    return c;
+}
+static void pyg_line(float x0, float y0, float x1, float y1, float r, uint16_t c)
+{
+    int32_t i;
+    for (i = 0; i <= 14; i++)
+        disc(x0 + (x1 - x0) * (float)i * (1.0f / 14.0f), y0 + (y1 - y0) * (float)i * (1.0f / 14.0f), r, c);
+}
+static void pyg_heart(float x, float y, float r, uint16_t c)
+{
+    int32_t i;
+    disc(x - 0.7f * r, y, r, c);
+    disc(x + 0.7f * r, y, r, c);
+    for (i = 0; i < 5; i++)
+        disc(x, y + 0.35f * r * (float)i, r * (1.1f - 0.22f * (float)i), c);
+}
+static void ped_pyg(uint32_t trip, int32_t live)  /* Pygmalion's: his name, and a pig in marble, winged, on one trotter, drawing
+                                                  * Cupid's bow with his snout in the air; the harder it bites (live, 0..8)
+                                                  * the more the stone is flesh */
+{
+    const uint32_t hi = pyg_col(0xFFFFFF, 0xFFE0E2, live), lo = pyg_col(0xB4BCCC, 0xF08CA4, live);
+    const uint32_t mh = pyg_col(0xF4F6FA, 0xFFC8D0, live), ml = pyg_col(0x98A2B6, 0xD8708C, live);
+    const uint16_t skin = ped_col(mh, ml, 70, 0, 0), dark = ped_col(ml, 0x1C2454, 90, 0, 0), gold = RGB(196, 132, 28);
+    const float flap = 2.5f * fm_sinf((float)trip * (FM_TWO_PI / 12.0f));
+    int32_t i, k;
+    ped_glow(184, 26, 46.0f, 34.0f, C_WHITE, 0.8f);                          /* (a light on him) */
+    for (k = 0; k < 2; k++) {                    /* hearts, off the arrow and away */
+        const float u = (float)((trip + (uint32_t)k * 12u) % 24u) / 24.0f;
+        if (u < 0.85f)
+            pyg_heart(222.0f + 5.0f * fm_sinf(9.0f * u), 24.0f - 20.0f * u, 2.6f - 1.4f * u, RGB(232, 84, 122));
+    }
+    for (i = 0; i < 5; i++) {                    /* his wing: five feathers in a fan, each edged, beating a little */
+        static const int8_t TIP[5][2] = {{-9, -23}, {-14, -18}, {-17, -11}, {-16, -4}, {-12, 3}};
+        const float x = 171.0f + (float)TIP[i][0], y = 25.0f + (float)TIP[i][1] + flap * (1.0f - 0.2f * (float)i);
+        pyg_line(171.0f, 26.0f, x, y, 3.1f, RGB(104, 122, 162));
+        pyg_line(171.0f, 26.0f, x, y, 2.1f, i & 1 ? RGB(226, 233, 247) : C_WHITE);
+    }
+    cv_round(157, 42, 42, 5, 1, RGB(116, 130, 162));                         /* the plinth */
+    cv_rect(158, 43, 40, 3, RGB(246, 248, 252));
+    cv_rect(162, 47, 32, 1, RGB(146, 160, 190));
+    for (k = 1; k >= 0; k--) {                   /* legs: one he stands on, one kicked up behind */
+        const uint16_t c = k ? dark : skin;
+        const float e = k ? 1.0f : 0.0f;
+        pyg_line(179.0f, 34.0f, 180.0f, 38.0f, 3.0f + e, c);
+        pyg_line(174.0f, 34.0f, 164.0f, 37.0f, 2.8f + e, c);
+        pyg_line(164.0f, 37.0f, 159.0f, 32.0f, 2.2f + e, c);
+    }
+    cv_rect(177, 40, 7, 2, dark);                /* (trotters) */
+    disc(158.0f, 31.0f, 1.8f, dark);
+    for (i = 0; i < 12; i++) {                   /* his tail, a curl */
+        const float a = (float)i * 0.65f;
+        disc(166.0f - 0.4f * (float)i + 1.8f * fm_cosf(a), 28.0f + 1.8f * fm_sinf(a), 0.8f, dark);
+    }
+    ped_ball(177, 29, 11, 10, ml, ml);
+    ped_ball(177, 29, 10, 9, hi, lo);
+    for (i = 0; i <= 14; i++)                    /* a sash, for decency */
+        disc(168.0f + 1.35f * (float)i, 34.5f - 0.45f * (float)i + 0.12f * (float)((i - 7) * (i - 7)) * 0.2f, 1.4f, RGB(120, 150, 214));
+    for (i = -12; i <= 12; i++) {                /* the bow, its string, the arrow */
+        const float u = (float)i * (1.0f / 12.0f);
+        disc(208.0f - 7.0f * u * u, 27.0f + 14.0f * u, 1.2f, gold);
+    }
+    pyg_line(201.0f, 13.0f, 190.0f, 27.0f, 0.5f, PED_INK);
+    pyg_line(201.0f, 41.0f, 190.0f, 27.0f, 0.5f, PED_INK);
+    pyg_line(190.0f, 27.0f, 214.0f, 27.0f, 0.8f, PED_INK);
+    pyg_heart(216.0f, 26.0f, 2.4f, RGB(214, 44, 88));
+    for (k = 1; k >= 0; k--) {                   /* arms: one out to the bow, one back to the string */
+        const uint16_t c = k ? dark : skin;
+        const float e = k ? 0.9f : 0.0f;
+        pyg_line(183.0f, 26.0f, 206.0f, 27.0f, 2.0f + e, c);
+        pyg_line(179.0f, 26.0f, 184.0f, 31.0f, 2.2f + e, c);
+        pyg_line(184.0f, 31.0f, 190.0f, 28.0f, 2.0f + e, c);
+    }
+    for (k = 1; k >= 0; k--) {                   /* ears, back */
+        pyg_line(173.0f, 8.0f, 167.0f, 3.0f, k ? 3.2f : 2.2f, k ? dark : skin);
+        pyg_line(180.0f, 6.0f, 178.0f, 0.0f, k ? 3.0f : 2.0f, k ? dark : skin);
+    }
+    ped_ball(179, 13, 11, 10, ml, ml);           /* his head, tipped back; the snout highest */
+    ped_ball(179, 13, 10, 9, hi, lo);
+    ped_ball(190, 9, 5, 6, ml, ml);
+    ped_ball(190, 9, 4, 5, mh, lo);
+    disc(190.0f, 7.0f, 1.0f, dark);
+    disc(191.0f, 11.0f, 1.0f, dark);
+    pyg_line(180.0f, 12.0f, 185.0f, 11.0f, 0.8f, PED_INK);                   /* an eye shut, a brow up, a mouth turned down */
+    pyg_line(179.0f, 8.0f, 184.0f, 5.5f, 0.7f, PED_INK);
+    pyg_line(182.0f, 19.0f, 186.0f, 16.5f, 0.7f, PED_INK);
+    pyg_line(182.0f, 19.0f, 181.0f, 20.5f, 0.7f, PED_INK);
+    ped_glow(177, 16, 4.0f, 3.0f, RGB(240, 110, 140), 0.1f * (float)live);   /* (a blush) */
+    cv_text(10, 14, &FONT_UM, "PYGMALION", RGB(255, 255, 255));
+    cv_text(8, 12, &FONT_UM, "PYGMALION", PED_INK);
+    cv_text(9, 12, &FONT_UM, "PYGMALION", PED_INK);
+}
 static void draw_ped_foot(void)                  /* .. and its foot, where the knob strip is */
 {
     static const char *const ST[3] = {"NO COMPUTER OR SOUND CARD", "NO SOUND SENT YET", "WAITING FOR SOUND"};
@@ -4916,16 +5020,21 @@ static void draw_ped_foot(void)                  /* .. and its foot, where the k
     char t[48];
     uint32_t h;
     static uint32_t trip, trip_t;                /* (the pictures move: eight steps a second while something is played, a third of that at rest) */
-    int live;
+    static int flesh;
+    int live, k;
     plat_fx(&s);
     live = s.state >= 3u;
     if (now - trip_t >= ((en_pedal == 2 ? en_ped_wah > 0.02f : live && fm_maxf(en_fx_level[0], en_fx_level[1]) > 0.02f) ? 125u : 375u)) {
         trip_t = now;
         trip = (trip + 1u) % 24u;
+        k = en_pedal == EN_PYG ? (int)(fm_clampf(en_ped_wah * 1.15f, 0.0f, 1.0f) * 8.0f + 0.5f) : 0;
+        flesh += flesh < k ? 1 : flesh > k ? -1 : 0;
     }
     h = hash(hash(0x464F4F54u, (uint32_t)en_pedal | s.state << 4 | s.card << 8 | (uint32_t)(hot ? ui.touched + 1 : 0) << 16),
              (uint32_t)K_BG | (uint32_t)K_EIRE << 16);
     h = hash(h, en_pedal == 2 ? trip >> 1 : trip);
+    if (en_pedal == EN_PYG)                      /* (eased, a step a frame of his, so he doesn't flicker) */
+        h = hash(h, (uint32_t)flesh);
     if (h == ui.sig[2])
         return;
     ui.sig[2] = h;
@@ -4935,6 +5044,8 @@ static void draw_ped_foot(void)                  /* .. and its foot, where the k
         ped_toad(trip);
     else if (en_pedal == EN_MOTH)
         ped_moth(trip);
+    else if (en_pedal == EN_PYG)
+        ped_pyg(trip, flesh);
     else
         ped_snail(trip >> 1);
     if (hot)

@@ -5340,8 +5340,8 @@ int en_state_ok(void)                           /* (host tests) the plate's and 
  * away, and the tail stays one octave down however long it rings. Mono, 11.025 kHz.
  * The wah: a resonant band swept 350 Hz .. 2.2 kHz. Turned right, each pluck opens it (the level followed, against
  * its own slow peak, so soft and loud playing sweep alike); turned left, it rocks slowly by itself */
-const int8_t EN_PED_DEF[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}};
-int en_pedal, en_ped_k[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}};
+const int8_t EN_PED_DEF[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}, {60, 45, 0, 30}};
+int en_pedal, en_ped_k[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}, {60, 45, 0, 30}};
 float en_ped_wah;
 #define UND_N 2048
 #define UND_LO 8
@@ -5946,6 +5946,50 @@ static inline void moth(float *il, float *ir, float *wl, float *wr)   /* a sampl
     }
     *wl = a * g, *wr = b * g;
     mo_p[0] += mo_dp[0], mo_p[1] += mo_dp[1], mo_p[2] += mo_dp[2];
+}
+/* (AISLING FX-1) Pygmalion, a drive that turns into a fuzz. The lows are thinned first (chords stay clear of mud), then
+ * the sound is pushed into a curve: Fuzz 0 a soft, lopsided one (warm, even harmonics), 100 a hard one with the wave
+ * folded up into it (an octave up, buzzing). Worked out at four points a sample, so its new highs fold back less. Quiet
+ * hum is let down by a gate before the gain, or it would be the loudest thing between two notes */
+static float py_g, py_f, py_c, py_m, py_h, py_x, py_env, py_gt, py_lp[2], py_dc, py_was;
+static void pyg_step(uint32_t n)                 /* once a chunk: the knobs, eased */
+{
+    const float e = fm_minf((float)n * (1.0f / EN_SR) / 0.03f, 1.0f);
+    const float d = (float)en_ped_k[EN_PYG][0] * 0.01f, f = (float)en_ped_k[EN_PYG][1] * 0.01f, tn = (float)en_ped_k[EN_PYG][2] * 0.02f;
+    const float g = 2.0f * fm_exp2f(6.6f * d), w = FM_TWO_PI / EN_SR * 5200.0f * fm_exp2f(2.0f * tn), m = 0.27f - 0.15f * d - 0.03f * f;
+    if (py_was < 0.5f) {                         /* (from another pedal: at once, from silence) */
+        py_g = g, py_f = f, py_c = w / (1.0f + w), py_m = m, py_was = 1.0f;
+        py_h = py_x = py_env = py_gt = py_lp[0] = py_lp[1] = py_dc = 0.0f;
+    }
+    py_g += (g - py_g) * e, py_f += (f - py_f) * e, py_m += (m - py_m) * e;
+    py_c += (w / (1.0f + w) - py_c) * e;
+    en_ped_wah = py_gt * py_env * py_g / (1.0f + py_env * py_g);
+    py_h = fm_flush(py_h), py_env = fm_flush(py_env), py_dc = fm_flush(py_dc);
+    py_lp[0] = fm_flush(py_lp[0]), py_lp[1] = fm_flush(py_lp[1]);
+}
+static inline float pyg_curve(float x)
+{
+    const float a = fm_fabsf(x), b = x + 0.35f;  /* (the soft one off its middle: its two halves differ) */
+    const float s = b / (1.0f + fm_fabsf(b)), h = fm_clampf(1.5f * (x + 0.8f * py_f * (a - 0.5f)), -1.0f, 1.0f);
+    return s + (h - s) * py_f;
+}
+static inline float pygmalion(float in)          /* a sample: the sound in, its wet out */
+{
+    const float a = fm_fabsf(in);
+    float x, d, y;
+    py_env += (a - py_env) * (a > py_env ? 0.01f : 0.0004f);                 /* (~2 ms up, ~55 ms down) */
+    d = py_env * py_env;
+    py_gt += (d / (d + 1.0e-6f) - py_gt) * 0.004f;                           /* (half shut at -60 dB) */
+    py_h += 0.0185f * (in - py_h);               /* (from ~130 Hz up) */
+    x = (in - 0.8f * py_h) * py_gt * py_g;
+    d = 0.25f * (x - py_x);
+    y = 0.25f * (pyg_curve(py_x + d) + pyg_curve(py_x + 2.0f * d) + pyg_curve(py_x + 3.0f * d) + pyg_curve(x));
+    py_x = x;
+    py_dc += 0.003f * (y - py_dc);
+    y -= py_dc;
+    py_lp[0] += py_c * (y - py_lp[0]);
+    py_lp[1] += py_c * (py_lp[0] - py_lp[1]);
+    return py_lp[1] * py_m;
 }
 #endif
 
@@ -9577,6 +9621,8 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
                     ir += wah_amt * (y + 0.48f * bp - ir);
                     if (ped == EN_MOTH)
                         moth(&il, &ir, &wtl, &wtr);
+                    else if (ped == EN_PYG)
+                        wtl = wtr = pygmalion(0.5f * (il + ir));
                     ped_in[j] = 0.5f * (il + ir + wtl + wtr);
                 }
                 fxdry_s += (dry_to - fxdry_s) * 0.002f;
@@ -9625,7 +9671,7 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
 #ifdef AISLING_FX
         if (ped == 2)
             snail(ped_in[j], &cl, &cr);
-        else if (ped == EN_MOTH)
+        else if (ped >= EN_MOTH)
             cl = cr = 0.0f;
         else if (ped)                            /* (the cloud's line listens, so Freeze has something to hold) */
             cloud(ped_in[j] * 0.5f, &cl, &cr);
@@ -9654,7 +9700,7 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
 #ifdef AISLING_FX
                 if (ped == 1)
                     x += undertoad(0.5f * (ped_x + ped_in[j])) * ped_g;
-                else if (ped)                    /* (Snail, Man-Moth: a small room for what is played; Snail's drone went in above) */
+                else if (ped)                    /* (the others: a small room for what is played; Snail's drone went in above) */
                     x += 0.3f * 0.5f * (ped_x + ped_in[j]) * ped_g;
 #endif
                 reverb(x, &nl, &nr);
@@ -9768,6 +9814,10 @@ static void control(uint32_t n)                 /* once a chunk: the slow things
     else if (mo_was == EN_MOTH)                  /* (and the other way: nothing of ours for Undertoad's octave) */
         memset(und_buf, 0, sizeof und_buf);
     mo_was = (uint8_t)en_pedal;
+    if (en_pedal == EN_PYG)
+        pyg_step(n);
+    else
+        py_was = 0.0f;
     pl_decay += ((en_frozen ? 0.9995f : en_pedal == 1 ? 0.6f + 0.0037f * (float)en_ped[1] : en_pedal ? 0.85f : pl_decay_t) - pl_decay) * 0.002f;
 #else
     pl_decay += ((en_frozen ? 0.9995f : pl_decay_t) - pl_decay) * 0.002f;

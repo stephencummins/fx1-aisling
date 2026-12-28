@@ -70,3 +70,30 @@ wait 1500
 expect pedal 3
 expect ped0 2
 expect ped2 90
+# Pygmalion: his own four, kept too, and nobody else's moved
+spin PRESET 1
+wait 300
+expect pedal 4
+expect ped0 60
+expect ped1 45
+expect ped2 0
+expect ped3 30
+spin K2 -200
+spin K3 -100
+wait 300
+press GLO
+wait 800
+release GLO
+wait 300
+expect dirty 0
+reboot
+wait 1500
+expect pedal 4
+expect ped0 60
+expect ped1 0
+expect ped2 -50
+expect ped3 30
+spin PRESET -1
+wait 300
+expect ped0 2
+expect ped2 90
