@@ -6340,6 +6340,7 @@ static inline void satir(float in, float *l, float *r)   /* a sample: the sound 
     ex = fm_fabsf(yl) + fm_fabsf(yr);
     sa_lv = ex > sa_lv ? ex : sa_lv;
     sa_yl[0] = sa_yl[1], sa_yl[1] = yl, sa_yr[0] = sa_yr[1], sa_yr[1] = yr;
+    *l = bz + sa_yl[0], *r = bz + sa_yr[0];      /* (and half way to the next on the odd sample) */
 }
 /* (AISLING FX-1) L-ion, a synth played by the harp. A narrow listener on every semitone from C4 to C6 (a tuned one-pole
  * twice, at a quarter of the rate) says which strings sound and how loudly, chords and all; the six loudest get a voice
