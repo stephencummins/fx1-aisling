@@ -7,12 +7,10 @@ effects on its keys, and comes out of the FM-1's 3.5 mm socket. The same sound g
 computer can record it. It is AISLING with its voices taken out: no harps, no drone, no flute, only what the computer
 sends.
 
-**Status.** 1.1. It is 1.0 with a light screen to choose (Journey's Screen) and the knob strip's dividers moved
-clear of the names, as in AISLING 1.4.1; the sound is 1.0's. FX-1 1.0 has run on one FM-1 and played a computer's
-sound cleanly through its effects; it has gone on over AISLING and over the stock firmware, and AISLING back over it;
-what each control does was measured in AISLING's simulator. 1.1 has gone on one FM-1 over AISLING 1.4.1, its
-screen looked right, and a computer's sound played through its effects (see [What has been tried](#8-what-has-been-tried)). Its package is on
-[the 1.1 release](https://github.com/stephencummins/fx1-aisling/releases/tag/v1.1), and it installs from Chrome or
+**Status.** 1.2. New in it: a microphone or an instrument with no computer, through a USB sound card; AISLING's new look;
+and the quilt of gnomes. The effects are 1.1's. It has run on one FM-1, with a Mac's sound and with a microphone (see
+[What has been tried](#8-what-has-been-tried)). Its package is on
+[the 1.2 release](https://github.com/stephencummins/fx1-aisling/releases/tag/v1.2), and it installs from Chrome or
 Edge on [its install page](https://aisling.stephen8n.com/fx1/install/) (FX-1 has so far gone on from the command line).
 
 AISLING FX-1 is by CU_STE ([www.stephen8n.com](https://www.stephen8n.com)), from AISLING's own source, in a repository
@@ -46,22 +44,22 @@ computer with a USB data cable, press Install, allow the page to use MIDI device
 Done. It is AISLING's web installer with FX-1's package; FX-1 has not yet been put on with it, only from the command
 line.
 
-**From the command line**: download `aislingfx-1.1.fwsc` from
-[the 1.1 release](https://github.com/stephencummins/fx1-aisling/releases/tag/v1.1) and put it on with the installer in
+**From the command line**: download `aislingfx-1.2.fwsc` from
+[the 1.2 release](https://github.com/stephencummins/fx1-aisling/releases/tag/v1.2) and put it on with the installer in
 the source, which needs Python 3 with mido and python-rtmidi. Connect the FM-1 by USB first:
 
 ```
 git clone https://github.com/stephencummins/fx1-aisling
 pip3 install mido python-rtmidi
-python3 fx1-aisling/tools/fm1_install.py aislingfx-1.1.fwsc
+python3 fx1-aisling/tools/fm1_install.py aislingfx-1.2.fwsc
 ```
 
 To build it yourself, the toolchain is AISLING's (see
 [BUILDING.md](https://github.com/stephencummins/fx1-aisling/blob/main/BUILDING.md)), with one flag: in the clone,
-`./build.sh --fx` makes `build/aislingfx-dev.fwsc`, and `./build.sh --release 1.1 --fx` makes 1.1.
+`./build.sh --fx` makes `build/aislingfx-dev.fwsc`, and `./build.sh --release 1.2 --fx` makes 1.2.
 
 The FM-1 then starts as **AISLING FX-1**: the launch screen says so, and so does its name over USB. Its identity is
-its own, FM-1_391 and six digits (F, X and 1 on a phone's keys: 1.1 is FM-1_391010100, and a build that is not a
+its own, FM-1_391 and six digits (F, X and 1 on a phone's keys: 1.2 is FM-1_391010200, and a build that is not a
 release FM-1_391000000), so The Firmware Hub and AISLING's web installer don't take it for AISLING. Without `--fx`
 the same source builds AISLING.
 
@@ -111,7 +109,7 @@ pages are still there too, but with no voices they change nothing you can hear.
 
 ### A sound card instead of a computer
 
-*(A test build's feature, not yet tried on a real FM-1.)* A microphone or an instrument can go through the effects with
+*(New in 1.2.)* A microphone or an instrument can go through the effects with
 no computer: it plugs into a USB sound card, and the card into the FM-1. On the Setup page (GLO), turn KNOB 1, **Input**,
 to **Card**; back to **Mac/PC** for any computer.
 
@@ -124,6 +122,8 @@ to **Card**; back to **Mac/PC** for any computer.
   FM-1 always starts on Mac/PC, so switching it off and on is enough to update it.
 - The screen says how it is going: NO SOUND CARD YET (check its power), NOT A SOUND CARD (nothing on it that this can
   use), TOO SLOW A DEVICE, WAITING FOR SOUND, or PLAYING with the card's name.
+
+![The screen with a sound card connected: PLAYING, and the card's name](img/fx1-card.png "Input on Card, a sound card connected")
 
 ## 4. The screen
 
@@ -145,7 +145,7 @@ These tell a stream that won't start from one that isn't being sent: stuck at NO
 is going somewhere else; stuck at OPEN, NO PACKETS, the computer opened the stream and sends nothing. For two seconds
 after a button, the page's name covers the state.
 
-**The look (the next update).** The screen is AISLING's of today: green, white and orange with dark blue, large type in
+**The look (new in 1.2).** The screen is AISLING's of today: green, white and orange with dark blue, large type in
 Fraunces, and the four knobs drawn as torcs (twisted rings, lit as far as their value). While a knob turns, its value
 shows large on a dial with a line of help, until a second and a half after you stop. HOME goes between the four FX-1
 knobs and the Key page.
@@ -239,13 +239,15 @@ AISLING's pass on 1.1. It has also gone on a newer FM-1 (the second flash chip, 
 command line (20 Nov 2026), and works there. AISLING 1.5 then went back over it: its saved pieces were as they were, byte for byte, and its
 sound pack was still installed.
 
-**The next update** (a test build, 27 Dec 2026) has gone on one FM-1 (the second flash chip) over an earlier test build, from
-the command line: it runs with the new look, a Mac's sound played through it with no dropout, and its settings carried
-over to the newer save format. An older FX-1 can't read that format.
+**1.2**, as a test build of the same code (27 Dec 2026), has gone on one FM-1 (the second flash chip) over an earlier test
+build, from the command line: it runs with the new look, a Mac's sound played through it with no dropout, and its
+settings carried over to the newer save format (see [Going back](#9-going-back-to-aisling)). A microphone through a USB
+sound card works on it too, with one card. The release package itself then went on another FM-1 (the first flash chip) over
+AISLING, from the command line (28 Dec 2026): a Mac's sound played through it for 12 seconds with no dropout.
 
 **Not yet:**
 
-- The next update's sound card input on an FM-1 (tried in the simulator only).
+- Other sound cards than the one, and how late a microphone's sound comes out.
 - How late the sound comes out of the socket (the latency).
 - A long session on the FM-1, and more than one kind of computer.
 - The keys' effects on music, by ear, on the FM-1.
@@ -260,3 +262,7 @@ Install AISLING over FX-1 as over any firmware: from Chrome or Edge with the
 [web installer](https://aisling.stephen8n.com/install/), or with `tools/fm1_install.py` and a release package
 (tried: AISLING 1.4 over FX-1 1.0, its saved pieces as they were). To go back to the stock firmware, see
 [Back to stock](https://aisling.stephen8n.com/install/#stock).
+
+**Saves.** 1.2 saves in AISLING 1.11's format. An FX-1 before 1.2, or an AISLING before 1.11, can't read what 1.2 saved
+and starts on its own recipes instead. To keep your pieces for an older version, back them up before putting 1.2 on
+(`tools/fm1_link.py backup DIR`).
