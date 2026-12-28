@@ -5859,18 +5859,22 @@ static inline float mo_tap(float d)
     const float f = d - (float)i, a = (float)und_buf[(mo_w - i) & (UND_N - 1u)], b = (float)und_buf[(mo_w - i - 1u) & (UND_N - 1u)];
     return (a + (b - a) * f) * UND_S;
 }
+static float mo_hz(void)                         /* the sway's speed. (His word, 28 Dec: heard sooner. The slowest is a sway in
+                                                  * 4 to 6 s, so a plucked note moves before it has died) */
+{
+    static const float LO[4] = {0.25f, 0.16f, 0.16f, 1.5f}, OCT[4] = {3.7f, 4.0f, 4.3f, 2.7f};   /* 3.2, 2.6, 3.2, 9.7 Hz at most */
+    return LO[mo_type] * fm_exp2f(OCT[mo_type] * 0.01f * (float)en_ped_k[EN_MOTH][1]);
+}
 static float mo_place(int k, float dep)          /* tap or side k's place now: a delay, an all-pass's coefficient, a level */
 {
     static const float OFF[4][3] = {{0.0f, 0.3333f, 0.6667f}, {0.0f, 0.05f, 0.0f}, {0.0f, 0.25f, 0.0f}, {0.0f, 0.0f, 0.0f}};
     float s = mo_ph + OFF[mo_type][k];
     s = fm_sinf(FM_TWO_PI * (s >= 1.0f ? s - 1.0f : s));
-    if (mo_type == 0) {                          /* (the sway shorter as it goes faster: never more than ~20 cents) */
-        const float hz = 0.1f * fm_exp2f(0.05f * (float)en_ped_k[EN_MOTH][1]);
-        return (13.0f + 2.0f * (float)k + dep * fm_minf(4.5f, 1.9f / hz) * s) * MO_MS;
+    if (mo_type == 0) {                          /* (the sway shorter as it goes faster: never more than ~26 cents) */
+        return (13.0f + 2.0f * (float)k + dep * fm_minf(4.5f, 2.4f / mo_hz()) * s) * MO_MS;
     }
     if (mo_type == 1) {                          /* (0.35 to 7.4 ms at the most; the sweep narrower as it goes faster) */
-        const float hz = 0.08f * fm_exp2f(0.05f * (float)en_ped_k[EN_MOTH][1]);
-        return 0.35f * MO_MS * fm_exp2f(2.2f * (1.0f + dep * fm_minf(1.0f, 0.6f / hz) * s));
+        return 0.35f * MO_MS * fm_exp2f(2.2f * (1.0f + dep * fm_minf(1.0f, 0.6f / mo_hz()) * s));
     }
     if (mo_type == 2) {
         const float g = fm_tanf(FM_PI / EN_SR * 750.0f * fm_exp2f(2.0f * dep * s));
@@ -5880,9 +5884,9 @@ static float mo_place(int k, float dep)          /* tap or side k's place now: a
 }
 static void moth_step(uint32_t n)                /* once a chunk: the sway, and where each tap is to be at its end */
 {
-    static const float LO[4] = {0.1f, 0.08f, 0.05f, 0.8f}, OCT[4] = {5.0f, 5.0f, 6.0f, 3.6f};   /* 3.2, 2.6, 3.2, 9.7 Hz at most */
     const float t = (float)n * (1.0f / EN_SR);
     const int type = en_ped_k[EN_MOTH][0] & 3;
+    const float dk = (float)en_ped_k[EN_MOTH][2] * 0.01f, dep = dk * (2.0f - dk);   /* (most of it in the knob's first half) */
     int k, fresh = 0;
     if (mo_was != EN_MOTH) {                     /* (from another pedal: what it left in the line is not ours) */
         memset(und_buf, 0, sizeof und_buf);
@@ -5893,8 +5897,8 @@ static void moth_step(uint32_t n)                /* once a chunk: the sway, and 
         memset(mo_z, 0, sizeof mo_z);
         mo_fb[0] = mo_fb[1] = 0.0f;
     }
-    mo_dep += ((float)en_ped_k[EN_MOTH][2] * 0.01f - mo_dep) * fm_minf(t / 0.05f, 1.0f);
-    mo_ph += t * LO[mo_type] * fm_exp2f(OCT[mo_type] * 0.01f * (float)en_ped_k[EN_MOTH][1]);
+    mo_dep += (dep - mo_dep) * fm_minf(t / 0.05f, 1.0f);
+    mo_ph += t * mo_hz();
     if (mo_ph >= 1.0f)
         mo_ph -= 1.0f;
     for (k = 0; k < 3; k++) {
