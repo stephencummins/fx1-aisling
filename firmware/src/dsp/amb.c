@@ -5843,12 +5843,16 @@ static void snail_step(uint32_t n)               /* once a chunk: the keys, the 
     sn_lo[0] = fm_flush(sn_lo[0]), sn_lo[1] = fm_flush(sn_lo[1]), sn_hi[0] = fm_flush(sn_hi[0]), sn_hi[1] = fm_flush(sn_hi[1]);
     sn_f = fm_flush(sn_f), sn_s = fm_flush(sn_s), sn_av = fm_flush(sn_av);
 }
-/* (AISLING FX-1) Man-Moth, the four classics that sway: chorus (three taps of a short line, a third of a turn apart),
+/* (AISLING FX-1) Man-Moth, the classics that sway: chorus (three taps of a short line, a third of a turn apart),
  * flanger (one tap a side, near the front, fed back), phaser (six all-pass stages a side, fed back), tremolo (the level
- * itself). Depth 0 is the sound untouched. The line is Undertoad's, at the full rate (46 ms). A turn of Type, or coming from
- * another pedal, goes through silence in the wet (12 ms out, 12 ms in), so it doesn't click */
+ * itself), vibrato (the pitch itself, no clean sound under it: Dry has nothing to do) and warble (the same, but wandering
+ * as a warped record does: a slow drift that never repeats, and a dip each time round). Depth 0 is the sound untouched.
+ * The line is Undertoad's, at the full rate (46 ms). A turn of Type, or coming from another pedal, goes through silence
+ * in the wet (12 ms out, 12 ms in), so it doesn't click */
 #define MO_MS (EN_SR * 0.001f)
 static float mo_ph, mo_dep, mo_on, mo_g, mo_p[3], mo_dp[3], mo_z[2][6], mo_fb[2];
+static float mo_r[2], mo_rev, mo_s, mo_sp;        /* (warble: the last place and the next, the record going round; the sway now; its speed, eased) */
+static float fxdry_s = 1.0f;                     /* (Dry, as it sounds: eased, so a turn does not step) */
 static uint32_t mo_w;
 static uint8_t mo_type, mo_was;
 static float ped_off[2], ped_end[2];             /* (a change of pedal, smoothed: render_chunk) */
@@ -5862,19 +5866,29 @@ static inline float mo_tap(float d)
 static float mo_hz(void)                         /* the sway's speed. (His word, 28 Dec: heard sooner. The slowest is a sway in
                                                   * 4 to 6 s, so a plucked note moves before it has died) */
 {
-    static const float LO[4] = {0.25f, 0.16f, 0.16f, 1.5f}, OCT[4] = {3.7f, 4.0f, 4.3f, 2.7f};   /* 3.2, 2.6, 3.2, 9.7 Hz at most */
+    static const float LO[EN_MOTHS] = {0.25f, 0.16f, 0.16f, 1.5f, 0.6f, 0.6f};
+    static const float OCT[EN_MOTHS] = {3.7f, 4.0f, 4.3f, 2.7f, 3.5f, 3.0f};   /* 3.2, 2.6, 3.2, 9.7, 6.8, 4.8 Hz at most */
     return LO[mo_type] * fm_exp2f(OCT[mo_type] * 0.01f * (float)en_ped_k[EN_MOTH][1]);
 }
 static float mo_place(int k, float dep)          /* tap or side k's place now: a delay, an all-pass's coefficient, a level */
 {
     static const float OFF[4][3] = {{0.0f, 0.3333f, 0.6667f}, {0.0f, 0.05f, 0.0f}, {0.0f, 0.25f, 0.0f}, {0.0f, 0.0f, 0.0f}};
-    float s = mo_ph + OFF[mo_type][k];
+    float s;
+    if (mo_type == 4) {                          /* (up to ~60 cents, over half a semitone, either way, at any speed) */
+        const float a = fm_minf(5.7f / mo_sp, 9.0f);
+        return (1.0f + a + dep * a * mo_s) * MO_MS;
+    }
+    if (mo_type == 5) {                          /* (its bends about as far, now and then further) */
+        const float a = fm_minf(17.0f / mo_sp, 14.0f);
+        return (3.0f + a + dep * (a * mo_s + 2.0f * fm_sinf(FM_TWO_PI * mo_rev))) * MO_MS;
+    }
+    s = mo_ph + OFF[mo_type][k];
     s = fm_sinf(FM_TWO_PI * (s >= 1.0f ? s - 1.0f : s));
     if (mo_type == 0) {                          /* (the sway shorter as it goes faster: never more than ~26 cents) */
-        return (13.0f + 2.0f * (float)k + dep * fm_minf(4.5f, 2.4f / mo_hz()) * s) * MO_MS;
+        return (13.0f + 2.0f * (float)k + dep * fm_minf(4.5f, 2.4f / mo_sp) * s) * MO_MS;
     }
     if (mo_type == 1) {                          /* (0.35 to 7.4 ms at the most; the sweep narrower as it goes faster) */
-        return 0.35f * MO_MS * fm_exp2f(2.2f * (1.0f + dep * fm_minf(1.0f, 0.6f / mo_hz()) * s));
+        return 0.35f * MO_MS * fm_exp2f(2.2f * (1.0f + dep * fm_minf(1.0f, 0.6f / mo_sp) * s));
     }
     if (mo_type == 2) {
         const float g = fm_tanf(FM_PI / EN_SR * 750.0f * fm_exp2f(2.0f * dep * s));
@@ -5885,29 +5899,44 @@ static float mo_place(int k, float dep)          /* tap or side k's place now: a
 static void moth_step(uint32_t n)                /* once a chunk: the sway, and where each tap is to be at its end */
 {
     const float t = (float)n * (1.0f / EN_SR);
-    const int type = en_ped_k[EN_MOTH][0] & 3;
+    const int type = en_ped_k[EN_MOTH][0] < EN_MOTHS ? en_ped_k[EN_MOTH][0] : 0;
     const float dk = (float)en_ped_k[EN_MOTH][2] * 0.01f, dep = dk * (2.0f - dk);   /* (most of it in the knob's first half) */
     int k, fresh = 0;
     if (mo_was != EN_MOTH) {                     /* (from another pedal: what it left in the line is not ours) */
         memset(und_buf, 0, sizeof und_buf);
         mo_on = mo_g = 0.0f, mo_type = (uint8_t)type, fresh = 1;
-    } else if (type != mo_type && mo_on <= 0.0f)
+    } else if (type != mo_type && mo_on <= 0.0f) {
+        if ((type > 3) != (mo_type > 3)) {       /* (the two levels of the line, see moth: what is in it, to the new one) */
+            const int32_t q = type > 3 ? 11184 : 1500;                       /* (2.73 and back, in 1/4096) */
+            for (k = 0; k < (int)UND_N; k++) {
+                const int32_t v = (int32_t)und_buf[k] * q / 4096;
+                und_buf[k] = (int16_t)(v > 32767 ? 32767 : v < -32767 ? -32767 : v);
+            }
+        }
         mo_type = (uint8_t)type, fresh = 1;
+    }
     if (fresh) {
         memset(mo_z, 0, sizeof mo_z);
         mo_fb[0] = mo_fb[1] = 0.0f;
     }
     mo_dep += (dep - mo_dep) * fm_minf(t / 0.05f, 1.0f);
-    mo_ph += t * mo_hz();
-    if (mo_ph >= 1.0f)
+    mo_sp += (mo_hz() - mo_sp) * (fresh ? 1.0f : fm_minf(t / 0.2f, 1.0f));   /* (at once, the tape would jump: a click) */
+    mo_ph += t * mo_sp;
+    if (mo_ph >= 1.0f) {
         mo_ph -= 1.0f;
+        mo_r[0] = mo_r[1];                       /* (the next place: always over to the other side, so it never sits still) */
+        mo_r[1] = (mo_r[0] > 0.0f ? -1.0f : 1.0f) * (0.25f + 0.75f * cl_frand());
+    }
+    mo_rev += t * 0.555f;                        /* (33 1/3 a minute) */
+    mo_rev -= mo_rev >= 1.0f ? 1.0f : 0.0f;
+    mo_s = mo_type == 5 ? mo_r[0] + (mo_r[1] - mo_r[0]) * mo_ph * mo_ph * (3.0f - 2.0f * mo_ph) : fm_sinf(FM_TWO_PI * mo_ph);
     for (k = 0; k < 3; k++) {
         const float to = mo_place(k, mo_dep);
         if (fresh)
             mo_p[k] = to;
         mo_dp[k] = (to - mo_p[k]) / (float)n;
     }
-    en_ped_wah = mo_dep > 0.005f ? 0.5f + 0.5f * mo_dep * fm_sinf(FM_TWO_PI * mo_ph) : 0.0f;
+    en_ped_wah = mo_dep > 0.005f ? 0.5f + 0.5f * mo_dep * mo_s : 0.0f;
     for (k = 0; k < 6; k++)
         mo_z[0][k] = fm_flush(mo_z[0][k]), mo_z[1][k] = fm_flush(mo_z[1][k]);
     mo_fb[0] = fm_flush(mo_fb[0]), mo_fb[1] = fm_flush(mo_fb[1]);
@@ -5930,10 +5959,14 @@ static inline void moth(float *il, float *ir, float *wl, float *wr)   /* a sampl
     float g, a = 0.0f, b = 0.0f, x;
     mo_on += mo_on < to ? 0.0019f : mo_on > to ? -0.0019f : 0.0f;
     mo_on = mo_on < 0.0f ? 0.0f : mo_on > 1.0f ? 1.0f : mo_on;
-    mo_g += (fm_minf(4.0f * mo_dep, 1.0f) - mo_g) * 0.002f;
+    mo_g += (fm_minf((mo_type > 3 ? 16.0f : 4.0f) * mo_dep, 1.0f) - mo_g) * 0.002f;
     g = mo_on * mo_g;
     x = in + (mo_type == 1 ? mo_on * fb * fm_clampf(mo_fb[0], -1.2f, 1.2f) : 0.0f);
-    und_buf[++mo_w & (UND_N - 1u)] = s16(fm_clampf(x * (1.0f / (32767.0f * UND_S)), -1.0f, 1.0f));
+    if (mo_type > 3)                             /* (at its own level: it takes the sound's place) */
+        x = fm_clampf(x * (1.0f / UND_S), -32766.0f, 32766.0f), und_buf[++mo_w & (UND_N - 1u)] = (int16_t)(x < 0.0f ? x - 0.5f : x + 0.5f);
+    else                                         /* (s16 is 12000 to the 1: the taps come back at 0.37. Chorus and flange were
+                                                  * chosen by ear like that, 28 Dec: left so) */
+        und_buf[++mo_w & (UND_N - 1u)] = s16(fm_clampf(x * (1.0f / (32767.0f * UND_S)), -1.0f, 1.0f));
     if (mo_type == 0) {
         const float m = 0.5f * mo_tap(mo_p[1]);
         a = 0.62f * (mo_tap(mo_p[0]) + m), b = 0.62f * (mo_tap(mo_p[2]) + m);
@@ -5944,7 +5977,11 @@ static inline void moth(float *il, float *ir, float *wl, float *wr)   /* a sampl
         *il *= 1.0f - 0.08f * g, *ir *= 1.0f - 0.08f * g;
     } else if (mo_type == 2)
         a = 0.85f * mo_phase(*il, 0, mo_p[0]), b = 0.85f * mo_phase(*ir, 1, mo_p[1]);
-    else {
+    else if (mo_type > 3) {                      /* (all of it bends: the sound itself steps aside) */
+        a = mo_tap(mo_p[0]);                     /* (it goes on as the sound itself, to the room too; what Dry takes, given back) */
+        *il += (a - *il) * g, *ir += (a - *ir) * g;
+        a = b = a * (1.0f - fxdry_s);
+    } else {
         const float v = 1.0f - mo_on * mo_dep * mo_p[0];
         *il *= v, *ir *= v;
     }
@@ -7779,7 +7816,6 @@ static int32_t *usb_at;
 const int16_t *en_fx_in;
 float en_fx_level[2];
 int en_fx_dry = 100;
-static float fxdry_s = 1.0f;                     /* (as it sounds: eased, so a turn does not step) */
 static const int16_t *fxin_at;
 #define FXIN_GAIN (0.8f / 32768.0f)              /* full scale in: 0.8 on the bus, as a loud piece */
 #define FXIN_SEND 0.5f                           /* of it into the echo and the plate, before their own amounts */

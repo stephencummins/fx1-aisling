@@ -245,11 +245,12 @@ extern int en_fx_dry;                            /* how much of it goes straight
                                                   * the echo and the plate are fed whatever this says, so 0 is all wet */
 #define EN_NPED 6                                /* (none, Undertoad, Snail, Man-Moth, Pygmalion, Newtral) */
 #define EN_MOTH 3
+#define EN_MOTHS 6                               /* (his Types) */
 #define EN_PYG 4
 #define EN_NEWT 5
 #define EN_PED_MID(p, i) ((i) == 2 && (p) != EN_MOTH && (p) != EN_NEWT)   /* a knob with its rest in the middle */
 #define EN_PED_LO(p, i) (EN_PED_MID(p, i) ? -50 : 0)       /* a knob's ends: Man-Moth's first is its Type, */
-#define EN_PED_HI(p, i) ((p) == EN_MOTH && !(i) ? 3 : EN_PED_MID(p, i) ? 50 : 100)   /* .. its third, and Newtral's, go from nothing up */
+#define EN_PED_HI(p, i) ((p) == EN_MOTH && !(i) ? EN_MOTHS - 1 : EN_PED_MID(p, i) ? 50 : 100)   /* .. its third, and Newtral's, go from nothing up */
 extern const int8_t EN_PED_DEF[EN_NPED][4];      /* the pedals' knobs as they come */
 extern int en_pedal;                             /* the pedal in use: 0 none (the piece's echo and plate), 1 Undertoad, 2 Snail, 3 Man-Moth, 4 Pygmalion, 5 Newtral */
 extern int en_ped_k[EN_NPED][4];                 /* each one's own knobs, 0 .. 100, the third -50 .. 50. Undertoad: Sink, Decay,

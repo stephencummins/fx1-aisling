@@ -280,7 +280,7 @@ static uint32_t fx_card_t;
 /* a pedal's knobs in place of HOME's while it is in use */
 #define NPED EN_NPED
 static const char *const PED_NAME[NPED] = {"FX-1", "Undertoad", "Snailmale", "Man-Moth", "Pygmalion", "Newtral"};
-static const char *const MOTH_TYPE[4] = {"Chorus", "Flange", "Phase", "Trem"};
+static const char *const MOTH_TYPE[EN_MOTHS] = {"Chorus", "Flange", "Phase", "Trem", "Vibrato", "Warble"};
 static const char *const PED_LABEL[NPED][4] = {{0}, {"Sink", "Decay", "Wah", "Dry"}, {"Hold", "Fade", "Tone", "Dry"},
                                                  {"Type", "Speed", "Depth", "Dry"}, {"Drive", "Fuzz", "Tone", "Dry"},
                                                  {"Time", "Repeats", "Wear", "Dry"}};
@@ -289,9 +289,9 @@ static const char *const PED_HELP[NPED][4] = {{0},
      "Left rocks slowly, right by the pluck", "The sound itself; 0 is all wet"},
     {"How loud the held chord is", "How long it lasts; 100, for ever",
      "Left dark, right bright", "The sound itself; 0, the drone alone"},
-    {"Chorus, flange, phase, tremolo", "How fast it sways", "How far it sways; 0, not at all", "The sound itself; 0 is all wet"},
+    {"Six ways to sway", "How fast it sways", "How far it sways; 0, not at all", "The sound itself; 0 is all wet"},
     {"How hard it is pushed", "Left warm and round, right buzzing", "Left dark, right bright", "The clean sound under it"},
-    {"How far apart the repeats are", "How many; 100, for ever", "How worn the tape is: dull, wobbly", "The sound itself; 0, the echo alone"}};
+    {"How far apart the repeats are", "How many; 100, for ever", "Worn tape: dull and wobbly", "The sound itself; 0, echo only"}};
 /* its own colours, by night and by day alike: soft ones on a light panel, 0xRRGGBB, shaded and dithered to the screen's
  * 565 so a gradient has no bands */
 static const struct {
@@ -838,7 +838,7 @@ static void knob_text(int k, char *b)
             b[0] = 'O', b[1] = 'f', b[2] = 'f', b[3] = 0;
 #ifdef AISLING_FX
     } else if (k == K_PED0 && en_pedal == EN_MOTH) {
-        const char *n = MOTH_TYPE[v & 3];
+        const char *n = MOTH_TYPE[v < EN_MOTHS ? v : 0];
         while ((*b++ = *n++) != 0)
             ;
     } else if (k == K_FXDRY || (k >= K_PED0 && k <= K_PED3)) {
@@ -4722,14 +4722,14 @@ static void draw_ped(uint32_t now)
         char t[16];
         caps(t, PED_LABEL[en_pedal][i], sizeof t);
         text_c(cx, 5, &FONT_B, t, hot ? PED_HOT : PED_INK);
-        ped_dial(cx, 49, ty ? (float)v / 3.0f : c ? (float)(v + 50) * 0.01f : (float)v * 0.01f, c, hot, ty ? 3 : 0,
+        ped_dial(cx, 49, ty ? (float)v / (float)(EN_MOTHS - 1) : c ? (float)(v + 50) * 0.01f : (float)v * 0.01f, c, hot, ty ? EN_MOTHS - 1 : 0,
                  en_pedal == EN_MOTH && (i == 1 || i == 2));
         if (c && !v && en_pedal == 1)
             t[0] = 'O', t[1] = 'F', t[2] = 'F', t[3] = 0;
         else
             itoa_u((uint32_t)(v < 0 ? -v : v), t);
         if (ty) {
-            caps(t, MOTH_TYPE[v & 3], sizeof t);
+            caps(t, MOTH_TYPE[v < EN_MOTHS ? v : 0], sizeof t);
             text_c(cx, 80, &FONT_B, t, hot ? PED_HOT : PED_INK);
         } else
             text_c(cx, 76, &FONT_C, t, hot ? PED_HOT : PED_INK);
@@ -5032,6 +5032,52 @@ static void ped_pyg(uint32_t trip, int32_t live)  /* Pygmalion's: his name, and 
     cv_text(8, 12, &FONT_UM, "PYGMALION", PED_INK);
     cv_text(9, 12, &FONT_UM, "PYGMALION", PED_INK);
 }
+static void newt_cactus(float x, float y, float h, float r)   /* one of his cactuses, two arms up; its foot at (x, y) */
+{
+    const float a = r + 3.6f, q = 0.62f * r;
+    int32_t k;
+    ped_glow((int32_t)(x + 2.0f), (int32_t)y, 8.0f, 2.6f, RGB(150, 96, 44), 0.7f);   /* its shadow on the sand */
+    for (k = 1; k >= 0; k--) {
+        const float e = k ? 1.0f : 0.0f;
+        const uint16_t c = k ? RGB(36, 70, 40) : RGB(96, 152, 82);
+        pyg_line(x, y - 1.0f, x, y - h, r + e, c);
+        pyg_line(x, y - 0.38f * h, x - a, y - 0.42f * h, q + e, c);
+        pyg_line(x - a, y - 0.42f * h, x - a, y - 0.72f * h, q + e, c);
+        pyg_line(x, y - 0.26f * h, x + a, y - 0.30f * h, q + e, c);
+        pyg_line(x + a, y - 0.30f * h, x + a, y - 0.56f * h, q + e, c);
+    }
+    pyg_line(x - 0.4f * r, y - 2.0f, x - 0.4f * r, y - h, 0.5f, RGB(164, 206, 128));   /* the light down its ribs */
+    pyg_line(x + 0.5f * r, y - 2.0f, x + 0.5f * r, y - h, 0.4f, RGB(64, 112, 62));
+}
+static void newt_desert(void)                    /* what he lies about in: two dunes, the near one rippled, and cactuses */
+{
+    int32_t x, y;
+    for (x = 3; x < 237; x++) {
+        const float u = (float)x;
+        const int32_t far = (int32_t)(36.5f + 3.5f * fm_sinf(u * 0.030f + 2.2f)), near = (int32_t)(46.5f + 4.5f * fm_sinf(u * 0.022f + 5.2f));
+        for (y = far; y < (int32_t)cv_h; y++) {
+            const int32_t in = ped_in(y + 143);
+            if (x < 3 + in || x >= 237 - in)
+                continue;
+            if (y < near)
+                cv_pset(x, y, y == far ? RGB(255, 238, 190) : ped_col(0xF6D69A, 0xE2B06A, (y - far) * 20, x, y));
+            else if (y == near)
+                cv_pset(x, y, RGB(255, 232, 176));
+            else {                               /* (ripples, bent with the dune) */
+                const int32_t w = y * 2 + (int32_t)(3.0f * fm_sinf(u * 0.085f + (float)y * 0.25f));
+                cv_pset(x, y, ped_col((w & 7) < 2 ? 0xDDA65C : 0xEEC07C, 0xD69A50, (y - near) * 12, x, y));
+            }
+        }
+    }
+    newt_cactus(131.5f, 41.0f, 20.0f, 1.9f);
+    newt_cactus(226.0f, 56.0f, 27.0f, 2.8f);
+    ped_glow(18, 54, 9.0f, 2.6f, RGB(150, 96, 44), 0.7f);   /* a round one, in flower */
+    disc(14.0f, 49.0f, 6.4f, RGB(36, 70, 40));
+    ped_ball(14, 49, 5, 5, 0xA4CE80, 0x4E8A4C);
+    for (x = -1; x <= 1; x++)
+        pyg_line(14.0f + 2.2f * (float)x, 46.0f, 14.0f + 3.0f * (float)x, 52.5f, 0.4f, RGB(64, 112, 62));
+    disc(12.2f, 43.0f, 1.6f, RGB(232, 84, 120)), disc(15.8f, 43.0f, 1.6f, RGB(232, 84, 120)), disc(14.0f, 41.8f, 1.6f, RGB(250, 132, 152));
+}
 static void ped_newt(uint32_t trip, int going)    /* Newtral's: his name, and a newt with no opinion lying along a gear stick
                                                   * in neutral, which waggles; while it echoes, his N comes back off the
                                                   * knob, fainter each time */
@@ -5043,7 +5089,8 @@ static void ped_newt(uint32_t trip, int going)    /* Newtral's: his name, and a 
 #define NY(s, o) (by + uy * (s) - ux * (o))
     const uint16_t back = RGB(44, 128, 122), edge = RGB(18, 62, 66), belly = RGB(240, 132, 66);
     int32_t i, k;
-    ped_glow(184, 24, 50.0f, 34.0f, C_WHITE, 0.7f);
+    ped_glow(184, 20, 50.0f, 30.0f, C_WHITE, 0.7f);
+    newt_desert();
     for (i = 3; i >= 1; i--)                     /* the repeats, off to the right */
         if (going) {
             const float u = (float)i - 1.0f + (float)(trip % 8u) * 0.125f;
