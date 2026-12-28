@@ -5340,8 +5340,8 @@ int en_state_ok(void)                           /* (host tests) the plate's and 
  * away, and the tail stays one octave down however long it rings. Mono, 11.025 kHz.
  * The wah: a resonant band swept 350 Hz .. 2.2 kHz. Turned right, each pluck opens it (the level followed, against
  * its own slow peak, so soft and loud playing sweep alike); turned left, it rocks slowly by itself */
-const int8_t EN_PED_DEF[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}, {60, 45, 0, 30}, {60, 50, 45, 100}, {1, 55, 45, 60}};
-int en_pedal, en_ped_k[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}, {60, 45, 0, 30}, {60, 50, 45, 100}, {1, 55, 45, 60}};
+const int8_t EN_PED_DEF[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}, {60, 45, 0, 30}, {60, 50, 45, 100}, {1, 55, 45, 60}, {3, 50, 65, 80}};
+int en_pedal, en_ped_k[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}, {60, 45, 0, 30}, {60, 50, 45, 100}, {1, 55, 45, 60}, {3, 50, 65, 80}};
 float en_ped_wah;
 #define UND_N 2048
 #define UND_LO 8
@@ -6066,22 +6066,24 @@ static inline float pygmalion(float in)          /* a sample: the sound in, its 
 static float nt_d, nt_dt, nt_fb, nt_wr, nt_lc, nt_hc, nt_lp, nt_hp, nt_acc, nt_y0, nt_y1, nt_pk, nt_wob, nt_wob1, nt_wan, nt_want, nt_dip, nt_dipt, nt_ph[2];
 static int nt_clr, nt_next;
 static uint8_t nt_on, nt_odd;
+static void mog_reset(void);
 static void newt_step(uint32_t n)                /* once a chunk, whatever the pedal: whose the tape is, the knobs eased */
 {
-    const uint8_t on = en_pedal == EN_NEWT;
+    const uint8_t on = en_pedal == EN_NEWT || en_pedal == EN_MOG ? (uint8_t)en_pedal : 0u;   /* (Mogpie has it too) */
     const float e = fm_minf((float)n * (1.0f / EN_SR) / 0.03f, 1.0f), dt = (float)n * (1.0f / EN_SR);
     if (on != nt_on) {                           /* it changes hands: wiped first, a little a chunk, silent meanwhile */
         nt_on = on, nt_clr = TAPE_N;
         nt_d = 0.0f;
         nt_lp = nt_hp = nt_acc = nt_y0 = nt_y1 = nt_pk = nt_wob = nt_wob1 = nt_wan = nt_want = 0.0f;
         nt_dip = nt_dipt = 1.0f;
+        mog_reset();
     }
     if (nt_clr > 0) {
         const int k = nt_clr < 4000 ? nt_clr : 4000;
         nt_clr -= k;
         memset(tape + nt_clr, 0, (uint32_t)k * sizeof tape[0]);
     }
-    if (!on)
+    if (on != EN_NEWT)
         return;
     {
         const float r = (float)en_ped_k[EN_NEWT][1] * 0.01f, w = (float)en_ped_k[EN_NEWT][2] * 0.01f;
@@ -6130,6 +6132,109 @@ static inline float newtral(float in)            /* a sample: the sound in, its 
     nt_pk = a > nt_pk ? a : nt_pk;
     nt_y0 = nt_y1, nt_y1 = y;
     return nt_y0;
+}
+/* (AISLING FX-1) Mogpie, a thief: what is played goes round on the tape (Newtral's, at half the rate: one or the other has
+ * it), and a bit of it at a time, a Size long, is thrown back: backwards, stuttered, chirped (an octave up, there and
+ * back), or any of them, and an octave down now and then. The bits are cut from the pluck, so a trick has a note's
+ * front in it; once a bit is begun it is finished, so fast playing cannot starve him. Chance: how many he takes */
+#define MG_V 3
+typedef struct {
+    int at, i, k, sub, len;                      /* where on the tape, how far in this turn, in all, a turn, all of it */
+    float r, g, gl, gr;                          /* the speed (below 0: backwards), how loud, left, right */
+    uint8_t alt;                                 /* turns about at each turn, back the way it came */
+} mog_t;
+static mog_t mg_v[MG_V];
+static int mg_len, mg_n, mg_next, mg_side;
+static float mg_acc, mg_f, mg_s, mg_top, mg_pk, mg_yl[2], mg_yr[2], mg_ch;
+static uint8_t mg_odd, mg_sync, mg_type;
+static void mog_reset(void)
+{
+    memset(mg_v, 0, sizeof mg_v);
+    mg_n = mg_next = mg_side = 0, mg_odd = mg_sync = 0;
+    mg_acc = mg_f = mg_s = mg_top = mg_pk = mg_yl[0] = mg_yl[1] = mg_yr[0] = mg_yr[1] = 0.0f;
+}
+static void mog_step(uint32_t n)                 /* once a chunk */
+{
+    const float c = 1.0f - 0.01f * (float)en_ped_k[EN_MOG][2];
+    mg_type = (uint8_t)en_ped_k[EN_MOG][0];
+    mg_len = (int)(NT_SR * 0.08f * fm_exp2f(0.0325f * (float)en_ped_k[EN_MOG][1]));   /* (80 ms .. 0.76 s) */
+    mg_ch = 1.0f - c * c;                        /* (half way up, three in four) */
+    en_ped_wah = fm_minf(1.6f * fm_sqrtf(mg_pk), 1.0f);
+    mg_pk = fm_flush(mg_pk * (1.0f - fm_minf((float)n * (1.0f / EN_SR) / 0.10f, 1.0f)));
+    mg_f = fm_flush(mg_f), mg_s = fm_flush(mg_s);
+}
+static void mog_take(int len)                    /* the last len samples of the tape: his */
+{
+    mog_t *v = &mg_v[mg_next];
+    const int t = mg_type < 3 ? mg_type : cl_irand(4);
+    const float p = mg_side ? 0.72f : 0.28f;     /* (one side, then the other) */
+    int at = tape_w - len;
+    mg_next = (mg_next + 1) % MG_V, mg_side ^= 1;
+    v->gl = fm_cosf(0.5f * FM_PI * p) * 1.8f, v->gr = fm_sinf(0.5f * FM_PI * p) * 1.8f;
+    v->i = v->k = 0, v->alt = 0, v->g = 1.0f, v->sub = v->len = len, v->r = 1.0f;
+    if (t == 0)
+        at = tape_w, v->r = -1.0f, v->g = 1.15f;
+    else if (t == 1)
+        v->sub = len / 4;
+    else if (t == 2)
+        v->r = 2.0f, v->sub = len / 2, v->alt = 1;
+    else
+        v->r = 0.5f;
+    v->at = at < 0 ? at + TAPE_N : at;
+}
+static inline void mogpie(float in, float *l, float *r)   /* a sample: the sound in, what he throws back out */
+{
+    float x, a, yl = 0.0f, yr = 0.0f;
+    int j;
+    mg_acc += in;
+    if ((mg_odd ^= 1u) != 0u) {
+        *l = 0.5f * (mg_yl[0] + mg_yl[1]), *r = 0.5f * (mg_yr[0] + mg_yr[1]);
+        return;
+    }
+    x = fm_clampf(0.5f * mg_acc, -2.5f, 2.5f), mg_acc = 0.0f;
+    if (++tape_w >= TAPE_N)
+        tape_w = 0;
+    tape[tape_w] = s16(x);
+    a = fm_fabsf(x);
+    mg_f += (a - mg_f) * (a > mg_f ? 0.05f : 0.004f);
+    mg_s += (mg_f - mg_s) * 0.0008f;
+    mg_top = a > mg_top ? a : mg_top;
+    mg_n++;
+    if (!mg_sync && mg_f > 1.8f * mg_s + 0.004f)   /* a pluck: the bit begins here, less the few ms it took to hear it */
+        mg_sync = 1, mg_n = 130, mg_top = a;
+    if (mg_n >= mg_len) {
+        if (mg_top > 0.003f && cl_frand() < mg_ch)
+            mog_take(mg_n);
+        mg_n = 0, mg_sync = 0, mg_top = 0.0f;
+    }
+    for (j = 0; j < MG_V; j++) {
+        mog_t *v = &mg_v[j];
+        if (v->k < v->len) {
+            const float d = v->r * (float)v->i, fl = fm_floorf(d);
+            const int e = v->i < v->sub - 1 - v->i ? v->i : v->sub - 1 - v->i;
+            int i0 = v->at + (int)fl, i1;
+            float y;
+            i0 += i0 < 0 ? TAPE_N : i0 >= TAPE_N ? -TAPE_N : 0;
+            i1 = i0 + 1 >= TAPE_N ? 0 : i0 + 1;
+            y = ((float)tape[i0] + (float)(tape[i1] - tape[i0]) * (d - fl)) * (1.0f / 12000.0f);
+            y *= v->g * (e < 80 ? (float)e * (1.0f / 80.0f) : 1.0f);   /* (~4 ms in and out: no clicks) */
+            yl += v->gl * y, yr += v->gr * y;
+            v->k++;
+            if (++v->i >= v->sub) {              /* round again */
+                v->i = 0;
+                if (v->alt) {
+                    v->at += (int)(v->r * (float)v->sub);
+                    v->at += v->at < 0 ? TAPE_N : v->at >= TAPE_N ? -TAPE_N : 0;
+                    v->r = -v->r;
+                } else
+                    v->g *= 0.86f;
+            }
+        }
+    }
+    a = fm_fabsf(yl) + fm_fabsf(yr);
+    mg_pk = a > mg_pk ? a : mg_pk;
+    mg_yl[0] = mg_yl[1], mg_yl[1] = yl, mg_yr[0] = mg_yr[1], mg_yr[1] = yr;
+    *l = mg_yl[0], *r = mg_yr[0];
 }
 /* (AISLING FX-1) L-ion, a synth played by the harp. A narrow listener on every semitone from C4 to C6 (a tuned one-pole
  * twice, at a quarter of the rate) says which strings sound and how loudly, chords and all; the six loudest get a voice
@@ -9988,8 +10093,10 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
     for (j = 0; j < n; j++) {
         float wl, wr, l, r, el, er, rin, cl, cr, sd, dry = 1.0f - 0.75f * fx_wash;
 #ifdef AISLING_FX
-        if (nt_clr > 0 || nt_on != (ped == EN_NEWT))   /* (the tape is changing hands) */
+        if (nt_clr > 0 || nt_on != (ped == EN_NEWT || ped == EN_MOG ? ped : 0))   /* (the tape is changing hands) */
             el = er = 0.0f;
+        else if (nt_on == EN_MOG)
+            mogpie(ped_in[j], &el, &er);
         else if (nt_on)
             el = er = 0.85f * newtral(ped_in[j]);
         else
@@ -10155,6 +10262,8 @@ static void control(uint32_t n)                 /* once a chunk: the slow things
     else
         ln_was = 0;
     newt_step(n);
+    if (en_pedal == EN_MOG)
+        mog_step(n);
     pl_decay += ((en_frozen ? 0.9995f : en_pedal == 1 ? 0.6f + 0.0037f * (float)en_ped[1] : en_pedal ? 0.85f : pl_decay_t) - pl_decay) * 0.002f;
 #else
     pl_decay += ((en_frozen ? 0.9995f : pl_decay_t) - pl_decay) * 0.002f;

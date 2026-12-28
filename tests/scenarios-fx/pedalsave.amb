@@ -146,3 +146,22 @@ spin PRESET -4
 wait 300
 expect ped0 0
 expect ped2 100
+# Mogpie: his Trick kept
+tapkey w6
+wait 300
+spin K1 -2
+spin K2 200
+wait 300
+expect ped0 1
+press GLO
+wait 800
+release GLO
+wait 300
+expect dirty 0
+reboot
+wait 1500
+expect pedal 7
+expect ped0 1
+expect ped1 100
+expect ped2 65
+expect ped3 80
