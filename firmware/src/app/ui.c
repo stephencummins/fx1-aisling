@@ -246,7 +246,7 @@ static const char *const KNOB_HELP[NVIEWS][4] = {   /* (BERLIN's, a row a view, 
 };
 #ifdef AISLING_FX
 /* a pedal's knobs in place of HOME's while it is in use */
-#define NPED 2
+#define NPED EN_NPED
 static const char *const PED_NAME[NPED] = {"FX-1", "Undertoad"};
 static const char *const PED_LABEL[4] = {"Sink", "Decay", "Wah", "Dry"};
 static const char *const PED_HELP[4] = {"The tail, from as played to an octave down", "How long the tail rings",
@@ -824,7 +824,9 @@ static void knob_set(int k, int v)
 #ifdef AISLING_FX
     } else if (k >= K_PED0 && k <= K_PED3) {
         en_ped[k - K_PED0] = v;
-        return;                                  /* (not saved yet) */
+        project_pedal();
+        ui.dirty = 1;                            /* (saved by GLO held; undo is the piece's) */
+        return;
     } else if (k == K_FXDRY) {
         en_fx_dry = v;
         return;                                  /* (not saved: full at every start) */
@@ -2295,6 +2297,8 @@ static void input(void)
         int at = (en_pedal ? NPIECES + en_pedal - 1 : proj.piece) + (int)e;
         at = (at % all + all) % all;
         en_pedal = at >= NPIECES ? at - NPIECES + 1 : 0;
+        project_pedal();
+        ui.dirty = 1;
         if (en_pedal) {
             say_as("PEDAL", PED_NAME[en_pedal], 0);
             card_show("PEDAL", PED_NAME[en_pedal], K_EIRE, 1);
@@ -2308,6 +2312,16 @@ static void input(void)
     if ((btn >> B_GLO & 1u) && !ui.reset_done && plat_ms() - ui.down_t[B_GLO] > RESET_HOLD) {
         ui.reset_done = 1;                     /* held on: the piece back to its recipe (not saved) */
         ui.btn_used |= 1u << B_GLO;
+#ifdef AISLING_FX
+        if (en_pedal) {                        /* (a pedal: its four knobs as it came; the piece under it stays) */
+            for (i = 0; i < 4; i++)
+                en_ped[i] = EN_PED_DEF[i];
+            project_pedal();
+            ui.dirty = 1;
+            say("RESET", PED_NAME[en_pedal]);
+            card_show("RESET", PED_NAME[en_pedal], K_FROST, 1);
+        } else {
+#endif
         undo_close();                          /* (and undo brings its settings back) */
         project_piece_reset();
         link_gen++;
@@ -2318,6 +2332,9 @@ static void input(void)
         say("RESET", piece_name(proj.piece));
         card_show("RESET", piece_name(proj.piece), K_FROST, 1);
         mark_dirty();
+#ifdef AISLING_FX
+        }
+#endif
     }
     for (i = 0; i < 4; i++)
         if ((e = plat_enc(EN_K1 + (int)i)) != 0) {
@@ -3526,6 +3543,23 @@ static void draw_ped(uint32_t now)
     draw_flash(now);
     cv_blit(0, MAIN_Y);
 }
+/* a lens of the toad's glasses: a kaleidoscope, eight wedges in rings of colour, mirrored about its middle; turn
+ * steps it round */
+static void ped_lens(int32_t cx, int32_t cy, int32_t turn)
+{
+    static const uint16_t C[6] = {RGB(255, 60, 110), RGB(255, 150, 30), RGB(255, 230, 60), RGB(60, 225, 120), RGB(50, 170, 255),
+                                  RGB(180, 90, 255)};
+    int32_t x, y;
+    ped_disc(cx, cy, 9, K_TEXT);                 /* (the frame) */
+    for (y = -7; y <= 7; y++)
+        for (x = -7; x <= 7; x++) {
+            const int32_t ax = x < 0 ? -x : x, ay = y < 0 ? -y : y, d = x * x + y * y;
+            const int32_t ring = d < 5 ? 0 : d < 22 ? 1 : 2, wedge = ax > ay ? (ay * 2 > ax ? 1 : 0) : (ax * 2 > ay ? 2 : 3);
+            if (d <= 56)
+                cv_pset(cx + x, cy + y, C[(uint32_t)(ring ? wedge + 2 * ring + turn : turn + 3) % 6u]);
+        }
+    cv_pset(cx - 4, cy - 4, C_WHITE), cv_pset(cx - 3, cy - 5, C_WHITE), cv_pset(cx - 5, cy - 3, C_WHITE);   /* (a glint) */
+}
 static void draw_ped_foot(void)                  /* .. and its foot, where the knob strip is */
 {
     static const char *const ST[3] = {"NO COMPUTER OR SOUND CARD", "NO SOUND SENT YET", "WAITING FOR SOUND"};
@@ -3536,11 +3570,18 @@ static void draw_ped_foot(void)                  /* .. and its foot, where the k
     char t[48];
     uint32_t h;
     int32_t x;
+    static uint32_t trip, trip_t;                /* (the glasses turn while something is played, four steps a second) */
     int live;
     plat_fx(&s);
     live = s.state >= 3u;
+    if (now - trip_t >= 250u) {
+        trip_t = now;
+        if (live && fm_maxf(en_fx_level[0], en_fx_level[1]) > 0.02f)
+            trip = (trip + 1u) % 6u;
+    }
     h = hash(hash(0x464F4F54u, (uint32_t)en_pedal | s.state << 4 | s.card << 8 | (uint32_t)(hot ? ui.touched + 1 : 0) << 16),
              (uint32_t)K_BG | (uint32_t)K_EIRE << 16);
+    h = hash(h, trip);
     if (h == ui.sig[2])
         return;
     ui.sig[2] = h;
@@ -3549,11 +3590,12 @@ static void draw_ped_foot(void)                  /* .. and its foot, where the k
     caps(t, PED_NAME[en_pedal], sizeof t);
     cv_text(14, 6, &FONT_UM, t, K_TEXT);
     /* the toad, up to its chin in the water */
-    ped_disc(180, 32, 13, toad);
-    ped_disc(171, 18, 5, toad), ped_disc(189, 18, 5, toad);
-    ped_disc(171, 17, 3, K_TEXT), ped_disc(189, 17, 3, K_TEXT);
-    ped_disc(171, 18, 1, K_BG), ped_disc(189, 18, 1, K_BG);
-    cv_rect(173, 29, 15, 1, K_BG), cv_rect(171, 28, 2, 1, K_BG), cv_rect(188, 28, 2, 1, K_BG);
+    ped_disc(182, 32, 14, toad);
+    ped_lens(172, 17, (int32_t)trip);
+    ped_lens(192, 17, 5 - (int32_t)trip);        /* (the other way round) */
+    cv_rect(180, 15, 5, 2, K_TEXT);              /* (the bridge) */
+    for (x = -8; x <= 8; x++)                    /* a far-off, wobbly smile */
+        cv_rect(182 + x, 31 + (int32_t)(1.6f * fm_sinf((float)x * 0.75f) + 0.5f) - (x < -6 || x > 6), 1, 2, K_BG);
     cv_rect(158, 37, 46, 10, PED_BODY);
     for (x = 14; x < 226; x++) {                 /* the wave it sits in */
         const float y = 37.0f + 2.5f * fm_sinf((float)x * 0.21f);

@@ -176,7 +176,7 @@ between pieces of music rather than in the middle of one.
 AISLING saves by itself when it rests; FX-1 always counts as playing, so it doesn't. To keep your settings, hold GLO
 (or SAVE) for half a second, or turn Setup's Save.
 
-- **Saved**: the Echo and the Reverb, the Space and Echo pages (Echo time, Feedback, Blur, Tone, Width, Size), MIDI
+- **Saved**: the pedal in use and its four knobs, the Echo and the Reverb, the Space and Echo pages (Echo time, Feedback, Blur, Tone, Width, Size), MIDI
   out, Lights, Screen, and the piece.
 - **Not saved**: the Filter, PERFORM's Wet, Energy and Chorus, the sleep timer and the Day. The Dry knob is 100 at
   every start.

@@ -150,4 +150,22 @@ void project_apply(void)                         /* (then en_regrow keeps the pi
         en_set(i, proj.par[i]);
     en_pool(proj.pool);
     en_seq(s->pings_ok ? s->pings : 0);
+#ifdef AISLING_FX
+    if (proj.pedal) {                            /* (a value out of its range: to its end) */
+        en_pedal = proj.pedal - 1 < EN_NPED ? proj.pedal - 1 : 0;
+        for (i = 0; i < 4; i++) {
+            const int lo = i == 2 ? -50 : 0, hi = i == 2 ? 50 : 100, v = proj.ped[i];
+            en_ped[i] = v < lo ? lo : v > hi ? hi : v;
+        }
+    }
+#endif
 }
+#ifdef AISLING_FX
+void project_pedal(void)                         /* the pedal and its knobs as they are now, to be saved */
+{
+    int i;
+    proj.pedal = (uint8_t)(en_pedal + 1);
+    for (i = 0; i < 4; i++)
+        proj.ped[i] = (int8_t)en_ped[i];
+}
+#endif

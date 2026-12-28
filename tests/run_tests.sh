@@ -78,6 +78,7 @@ for st in 0 1 2 3; do
 done
 mkdir -p build/scenarios/fx/pedal                # .. a pedal's face
 run "scenario-fx-pedal" build/host/amb_host_fx tests/scenarios-fx/pedal.amb build/scenarios/fx/pedal
+run "scenario-fx-pedalsave" build/host/amb_host_fx tests/scenarios-fx/pedalsave.amb build/scenarios/fx/pedal
 for st in 1 2 3 4; do                            # .. and with a USB sound card as the input
     mkdir -p "build/scenarios/fx/card$st"
     run "scenario-fx-card-$st" env AMB_FXCARD=$st build/host/amb_host_fx tests/scenarios-fx/card.amb "build/scenarios/fx/card$st"

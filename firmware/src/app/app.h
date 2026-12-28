@@ -36,7 +36,10 @@ typedef struct {
     slot_t slot[NPIECES];                /* every piece as it was left (Tune and MIDI out are global) */
     uint8_t light;                       /* (1.4.1) the screen: 0 dark (on black, as it was), 1 light (on white).
                                          * Global. (The byte was spare: a save from before reads 0) */
-    uint8_t rsv[15];                     /* room to grow */
+    uint8_t rsv[10];                     /* room to grow */
+    uint8_t pedal;                       /* (AISLING FX-1) the pedal in use, plus one; 0 = none ever kept (the byte was
+                                          * spare, as the four below: a save from before reads 0) */
+    int8_t ped[4];                       /* .. and its knobs as they were left */
 } project_t;
 
 extern project_t proj;
@@ -47,6 +50,7 @@ int project_save(void);                  /* 0 = saved and verified */
 void project_apply(void);                /* every value to the engine (boot, load) */
 const char *piece_name(int i);
 void project_piece(int i);               /* the playing piece kept, piece i taken up as it was left */
+void project_pedal(void);                /* (AISLING FX-1) the pedal and its knobs, kept for the next save */
 void project_piece_reset(void);          /* the playing piece back to its recipe */
 
 void ui_init(void);

@@ -926,6 +926,12 @@ static int expect(const char *what, const char *val)
         got = ui.lock;
     else if (!strcmp(what, "octring"))            /* the level ring showing: its layer + 1 (0: none) */
         got = oct_ring_on(plat_ms());
+#ifdef AISLING_FX
+    else if (!strcmp(what, "pedal"))              /* (FX-1) the pedal in use; pedN: its knob N (0 .. 3) */
+        got = en_pedal;
+    else if (!strncmp(what, "ped", 3))
+        got = en_ped[atoi(what + 3) & 3];
+#endif
     else if (!strcmp(what, "dirty"))
         got = ui.dirty;
     else if (!strcmp(what, "store_writes"))
@@ -1368,6 +1374,10 @@ int main(int argc, char **argv)
             ui_splash(atoi(a));
         else if (!strcmp(cmd, "reboot")) {
             memset(&proj, 0, sizeof proj);
+#ifdef AISLING_FX
+            en_pedal = 0;                         /* (RAM goes too) */
+            memcpy(en_ped, (const int[4]){75, 80, 38, 100}, sizeof en_ped);
+#endif
             boot();
         } else if (!strcmp(cmd, "listen")) {
             static const uint8_t HELLO[] = {ANN_H0, ANN_H1, ANN_H2, ANN_HELLO, ANN_VER};

@@ -3915,21 +3915,23 @@ int en_state_ok(void)                           /* (host tests) the plate's and 
  * away, and the tail stays one octave down however long it rings. Mono, 11.025 kHz.
  * The wah: a resonant band swept 350 Hz .. 2.2 kHz. Turned right, each pluck opens it (the level followed, against
  * its own slow peak, so soft and loud playing sweep alike); turned left, it rocks slowly by itself */
-int en_pedal, en_ped[4] = {75, 80, 0, 100};      /* Sink, Decay, Wah (-50 .. 50), Dry */
+const int8_t EN_PED_DEF[4] = {75, 80, 38, 100};
+int en_pedal, en_ped[4] = {75, 80, 38, 100};     /* Sink, Decay, Wah (-50 .. 50), Dry */
 float en_ped_wah;
 #define UND_N 2048
 #define UND_LO 8
 #define UND_SEEK 160                             /* (a whole wave down to ~70 Hz) */
 #define UND_HOP 1024
-static float und_buf[UND_N] EN_POOL;
+static int16_t und_buf[UND_N] EN_POOL;           /* (int16 at 1/16000: +-2) */
+#define UND_S (1.0f / 16000.0f)
 static uint32_t und_w, und_odd, und_at;
 static float und_d[2] = {8.0f, 520.0f}, und_p1, und_in, und_out, und_lp1, und_lp2, und_hp, und_mix, ped_in[256];
 static float wah_c[4], wah_s[2][2], wah_env, wah_pk, wah_ph, wah_pos, wah_amt, ped_x;
 static inline float und_tap(float d)
 {
     const uint32_t i = (uint32_t)d;
-    const float f = d - (float)i, a = und_buf[(und_w - i) & (UND_N - 1u)], b = und_buf[(und_w - i - 1u) & (UND_N - 1u)];
-    return a + (b - a) * f;
+    const float f = d - (float)i, a = (float)und_buf[(und_w - i) & (UND_N - 1u)], b = (float)und_buf[(und_w - i - 1u) & (UND_N - 1u)];
+    return (a + (b - a) * f) * UND_S;
 }
 static float und_seek(float od)                  /* the delay, near the front, whose past best matches the other tap's */
 {
@@ -3939,7 +3941,8 @@ static float und_seek(float od)                  /* the delay, near the front, w
     for (d = UND_LO; d < UND_LO + UND_SEEK; d++) {
         float c = 0.0f, e = 1e-9f;
         for (j = 0; j < 256; j += 4) {
-            const float a = und_buf[(und_w - o - (uint32_t)j) & (UND_N - 1u)], b = und_buf[(und_w - (uint32_t)(d + j)) & (UND_N - 1u)];
+            const float a = UND_S * (float)und_buf[(und_w - o - (uint32_t)j) & (UND_N - 1u)];
+            const float b = UND_S * (float)und_buf[(und_w - (uint32_t)(d + j)) & (UND_N - 1u)];
             c += a * b, e += b * b;
         }
         c = c > 0.0f ? c * c / e : 0.0f;
@@ -3956,7 +3959,9 @@ static inline float undertoad(float x)           /* a sample at the plate's rate
     if ((und_odd ^= 1u) != 0u)
         und_in = und_p1;
     else {
-        und_buf[und_w & (UND_N - 1u)] = 0.5f * (und_in + und_p1);
+        t = 8000.0f * (und_in + und_p1);
+        t = t > 32767.0f ? 32767.0f : t < -32767.0f ? -32767.0f : t;
+        und_buf[und_w & (UND_N - 1u)] = (int16_t)(t < 0.0f ? t - 0.5f : t + 0.5f);   /* (rounded: a quiet tail stays clean) */
         t = (float)(und_at & (UND_HOP - 1u)) * (1.0f / UND_HOP);
         wa = t * t * (3.0f - 2.0f * t);          /* (the tap coming in) */
         k = und_at / UND_HOP & 1u;
