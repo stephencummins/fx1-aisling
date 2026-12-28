@@ -4511,7 +4511,7 @@ static void draw_fx(uint32_t now)
 #ifdef AISLING_FX
 /* (AISLING FX-1) a pedal's face, in place of HOME's screen and its strip: four big dials, left to right as the four
  * knobs are, each with its marks lit up to its level; under them the level in and the wah's treadle, moving; then the
- * pedal's name, its picture and its lamp */
+ * pedal's name and its picture */
 #define PED_FACE (en_pedal && ui.view == V_DUB && !ui.perf)
 #define PED_INK PED_S.ink
 #define PED_HOT PED_S.hot                        /* the knob being turned */
@@ -4820,11 +4820,6 @@ static void draw_ped_foot(void)                  /* .. and its foot, where the k
         ped_toad(trip);
     else
         ped_snail(trip);
-    if (!hot && en_pedal == 1) {                 /* the lamp (Snail's shell turns instead), lit while sound arrives (away while a knob's words are up) */
-        if (live)
-            ped_glow(219, 51, 13.0f, 13.0f, RGB(255, 186, 140), 0.9f);
-        ped_ball(219, 51, 6, 6, live ? 0xFFF0D8 : 0xD6E4DA, live ? 0xF2966E : 0x9DBDB0);
-    }
     if (hot)
         caps(t, PED_HELP[en_pedal][ui.touched], sizeof t);
     text_c(120, 46, &FONT_XS, hot ? t : live ? "PRESETS: CHANGE PEDAL" : s.card && s.state < 3u ? ST[2] : ST[s.state > 2u ? 2u : s.state],
