@@ -165,7 +165,7 @@ expect ped0 1
 expect ped1 100
 expect ped2 65
 expect ped3 80
-# Satir
+# Satyr
 tapkey w7
 wait 300
 spin K1 200

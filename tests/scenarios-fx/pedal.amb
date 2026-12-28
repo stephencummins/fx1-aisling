@@ -161,7 +161,7 @@ spin K4 -200
 wait 100
 expect ped3 0
 shot mogpie-dry.png
-# Satir
+# Satyr
 spin PRESET 4
 wait 300
 expect pedal 8
@@ -169,7 +169,7 @@ expect ped0 60
 expect ped1 60
 expect ped2 45
 expect ped3 60
-shot satir.png
+shot satyr.png
 spin K1 200
 wait 100
 expect ped0 100

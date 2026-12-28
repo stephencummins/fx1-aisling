@@ -6067,10 +6067,10 @@ static float nt_d, nt_dt, nt_fb, nt_wr, nt_lc, nt_hc, nt_lp, nt_hp, nt_acc, nt_y
 static int nt_clr, nt_next;
 static uint8_t nt_on, nt_odd;
 static void mog_reset(void);
-static void satir_reset(void);
+static void satyr_reset(void);
 static void newt_step(uint32_t n)                /* once a chunk, whatever the pedal: whose the tape is, the knobs eased */
 {
-    const uint8_t on = en_pedal == EN_NEWT || en_pedal >= EN_MOG ? (uint8_t)en_pedal : 0u;   /* (Mogpie and Satir have it too) */
+    const uint8_t on = en_pedal == EN_NEWT || en_pedal >= EN_MOG ? (uint8_t)en_pedal : 0u;   /* (Mogpie and Satyr have it too) */
     const float e = fm_minf((float)n * (1.0f / EN_SR) / 0.03f, 1.0f), dt = (float)n * (1.0f / EN_SR);
     if (on != nt_on) {                           /* it changes hands: wiped first, a little a chunk, silent meanwhile */
         nt_on = on, nt_clr = TAPE_N;
@@ -6078,7 +6078,7 @@ static void newt_step(uint32_t n)                /* once a chunk, whatever the p
         nt_lp = nt_hp = nt_acc = nt_y0 = nt_y1 = nt_pk = nt_wob = nt_wob1 = nt_wan = nt_want = 0.0f;
         nt_dip = nt_dipt = 1.0f;
         mog_reset();
-        satir_reset();
+        satyr_reset();
     }
     if (nt_clr > 0) {
         const int k = nt_clr < 4000 ? nt_clr : 4000;
@@ -6239,7 +6239,7 @@ static inline void mogpie(float in, float *l, float *r)   /* a sample: the sound
     *l = mg_yl[0], *r = mg_yr[0];
 }
 static inline float svf_lp(const float *c, float *s, float x, float *bp);
-/* (AISLING FX-1) Satir, a sitar made of the harp. Three things: the bridge, which buzzes (each note's wave grazes it, and
+/* (AISLING FX-1) Satyr, a sitar made of the harp. Three things: the bridge, which buzzes (each note's wave grazes it, and
  * the buzz slides down as the note dies); eleven strings nobody touches, C4 to G5 on the white notes, that ring when
  * their own note is played; and a drone, C3, G3 and C4, plucked in turn by the harp's own plucks. The strings are loops
  * on the tape (Newtral's and Mogpie's: one of the three has it), at half the rate, and each one's length gives a little
@@ -6252,7 +6252,7 @@ static struct {
 static float sa_bz, sa_dr, sa_rg, sa_env, sa_pk, sa_f, sa_s, sa_c[4], sa_sv[2], sa_acc, sa_yl[2], sa_yr[2], sa_lv, sa_hp, sa_amp, sa_nz;
 static int sa_w, sa_wait, sa_burst, sa_turn;
 static uint8_t sa_odd;
-static void satir_reset(void)
+static void satyr_reset(void)
 {
     int k;
     for (k = 0; k < SA_N; k++)
@@ -6260,7 +6260,7 @@ static void satir_reset(void)
     sa_env = sa_pk = sa_f = sa_s = sa_sv[0] = sa_sv[1] = sa_acc = sa_yl[0] = sa_yl[1] = sa_yr[0] = sa_yr[1] = sa_lv = sa_hp = sa_nz = 0.0f;
     sa_w = sa_wait = sa_burst = sa_turn = 0, sa_odd = 0;
 }
-static void satir_step(uint32_t n)               /* once a chunk */
+static void satyr_step(uint32_t n)               /* once a chunk */
 {
     static const int8_t NOTE[SA_N] = {0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 19, -12, -5, 0};   /* semitones from C4 */
     const float dt = (float)n * (1.0f / EN_SR), e = fm_minf(dt / 0.03f, 1.0f), r = (float)en_ped_k[EN_SAT][1] * 0.01f;
@@ -6282,7 +6282,7 @@ static void satir_step(uint32_t n)               /* once a chunk */
     sa_env = fm_flush(sa_env), sa_f = fm_flush(sa_f), sa_s = fm_flush(sa_s), sa_hp = fm_flush(sa_hp), sa_nz = fm_flush(sa_nz);
     sa_sv[0] = fm_flush(sa_sv[0]), sa_sv[1] = fm_flush(sa_sv[1]);
 }
-static inline void satir(float in, float *l, float *r)   /* a sample: the sound in, all but the dry out */
+static inline void satyr(float in, float *l, float *r)   /* a sample: the sound in, all but the dry out */
 {
     static const int8_t TURN[4] = {1, 2, 2, 0};  /* the drone's strings: Pa, Sa, Sa, low Sa */
     const float a = fm_fabsf(in);
@@ -10203,7 +10203,7 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
         else if (nt_on == EN_MOG)
             mogpie(ped_in[j], &el, &er);
         else if (nt_on == EN_SAT)
-            satir(ped_in[j], &el, &er);
+            satyr(ped_in[j], &el, &er);
         else if (nt_on)
             el = er = 0.85f * newtral(ped_in[j]);
         else
@@ -10372,7 +10372,7 @@ static void control(uint32_t n)                 /* once a chunk: the slow things
     if (en_pedal == EN_MOG)
         mog_step(n);
     if (en_pedal == EN_SAT)
-        satir_step(n);
+        satyr_step(n);
     pl_decay += ((en_frozen ? 0.9995f : en_pedal == 1 ? 0.6f + 0.0037f * (float)en_ped[1] : en_pedal ? 0.85f : pl_decay_t) - pl_decay) * 0.002f;
 #else
     pl_decay += ((en_frozen ? 0.9995f : pl_decay_t) - pl_decay) * 0.002f;

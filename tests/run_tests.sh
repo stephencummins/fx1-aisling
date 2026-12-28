@@ -95,10 +95,12 @@ for st in 1 2 3 4; do                            # .. and with a USB sound card 
     mkdir -p "build/scenarios/fx/card$st"
     run "scenario-fx-card-$st" env AMB_FXCARD=$st build/host/amb_host_fx tests/scenarios-fx/card.amb "build/scenarios/fx/card$st"
 done
+# the scenarios, five at a time (each has its own folder); what each said is shown in order afterwards
+ls tests/scenarios/*.amb | xargs -P 5 -I{} sh -c 'n=$(basename "$1" .amb); d=build/scenarios/$n; mkdir -p "$d"
+    build/host/amb_host "$1" "$d" >"$d/said.txt" 2>&1; echo $? >"$d/exit.txt"' _ {}
 for s in tests/scenarios/*.amb; do
     n=$(basename "$s" .amb)
-    mkdir -p "build/scenarios/$n"
-    run "scenario-$n" build/host/amb_host "$s" "build/scenarios/$n"
+    run "scenario-$n" sh -c 'cat "$1/said.txt"; exit "$(cat "$1/exit.txt")"' _ "build/scenarios/$n"
 done
 [ $FAIL -eq 0 ] && echo "all tests passed" || echo "TESTS FAILED"
 exit $FAIL

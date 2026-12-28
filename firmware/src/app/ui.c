@@ -279,7 +279,7 @@ static uint8_t fx_card_wait;
 static uint32_t fx_card_t;
 /* a pedal's knobs in place of HOME's while it is in use */
 #define NPED EN_NPED
-static const char *const PED_NAME[NPED] = {"FX-1", "Undertoad", "Snailmale", "Man-Moth", "Pygmalion", "Newtral", "L-ion", "Mogpie", "Satir"};
+static const char *const PED_NAME[NPED] = {"FX-1", "Undertoad", "Snailmale", "Man-Moth", "Pygmalion", "Newtral", "L-ion", "Mogpie", "Satyr"};
 static const char *const MOTH_TYPE[EN_MOTHS] = {"Chorus", "Flange", "Phase", "Trem", "Vibrato", "Warble", "Lo-fi"};
 static const char *const LION_VOICE[EN_LIONS] = {"Organ", "Neon", "Robot", "Choir"};
 static const char *const MOG_TRICK[EN_MOGS] = {"Back", "Stutter", "Chirp", "All"};
@@ -5577,9 +5577,9 @@ static void ped_mog(uint32_t trip)
     cv_text(10, 12, &FONT_UM, "MOGPIE", PED_INK);
     cv_text(11, 12, &FONT_UM, "MOGPIE", PED_INK);
 }
-/* Satir's: his name, and a satyr sat cross-legged with a sitar, pleased with himself. He nods to it; played, his
+/* Satyr's: his name, and a satyr sat cross-legged with a sitar, pleased with himself. He nods to it; played, his
  * strings shake, his brow goes up and notes come off the neck */
-static void ped_satir(uint32_t trip, int up)     /* up 0..8: how much it rings */
+static void ped_satyr(uint32_t trip, int up)     /* up 0..8: how much it rings */
 {
     const uint16_t dark = RGB(58, 24, 30), fur = RGB(112, 62, 44), wood = RGB(122, 52, 24), gold = RGB(250, 200, 92), skin = RGB(226, 158, 112);
     const float u = (float)up * 0.125f, bob = fm_sinf((float)trip * (FM_TWO_PI / 12.0f)), hx = 173.0f + 1.2f * bob, hy = 15.6f + 0.6f * bob;
@@ -5641,9 +5641,9 @@ static void ped_satir(uint32_t trip, int up)     /* up 0..8: how much it rings *
             disc(x, y, 2.2f, RGB(176, 34, 70)), lion_seg(x + 1.8f, y, x + 1.8f, y - 7.0f, 0.6f, RGB(176, 34, 70));
             lion_seg(x + 1.8f, y - 7.0f, x + 5.0f, y - 5.0f, 0.8f, RGB(176, 34, 70));
         }
-    cv_text(12, 14, &FONT_UM, "SATIR", C_WHITE);
-    cv_text(10, 12, &FONT_UM, "SATIR", PED_INK);
-    cv_text(11, 12, &FONT_UM, "SATIR", PED_INK);
+    cv_text(12, 14, &FONT_UM, "SATYR", C_WHITE);
+    cv_text(10, 12, &FONT_UM, "SATYR", PED_INK);
+    cv_text(11, 12, &FONT_UM, "SATYR", PED_INK);
 }
 static void draw_ped_foot(void)                  /* .. and its foot, where the knob strip is */
 {
@@ -5686,12 +5686,12 @@ static void draw_ped_foot(void)                  /* .. and its foot, where the k
     else if (en_pedal == EN_MOG)
         ped_mog(trip);
     else if (en_pedal == EN_SAT)
-        ped_satir(trip, ped_live);
+        ped_satyr(trip, ped_live);
     else
         ped_snail(trip >> 1);
     if (hot)
         caps(t, PED_HELP[en_pedal][ui.touched], sizeof t);
-    if (en_pedal >= EN_LION && en_pedal != EN_MOG && (hot || live || en_pedal == EN_SAT))   /* (an edge, to stand clear of his grid, or of Satir) */
+    if (en_pedal >= EN_LION && en_pedal != EN_MOG && (hot || live || en_pedal == EN_SAT))   /* (an edge, to stand clear of his grid, or of Satyr) */
         for (k = 0; k < 9; k++)
             if (en_pedal >= EN_MOG ? k != 4 : k & 1)
                 text_c(119 + k % 3, 45 + k / 3, &FONT_XS, hot ? t : live ? "PRESETS: CHANGE PEDAL" : s.card && s.state < 3u ? ST[2] : ST[s.state > 2u ? 2u : s.state],
