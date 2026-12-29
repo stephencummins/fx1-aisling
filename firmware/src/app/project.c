@@ -402,6 +402,105 @@ void project_apply(void)                         /* (then en_regrow keeps the pi
 #endif
 }
 #ifdef AISLING_FX
+/* a preset kept: in slot i's pattern bytes from PRE_AT: a mark, the pedals (bit p - 1), their knobs in the order they
+ * play, a check (a save from before has a pattern there, or nothing: none kept) */
+#define PRE_AT 16
+#define PRE_MARK 0xC7u
+#define PRE_GONE 0xC8u                           /* (taken off the shelf: neither one kept nor the one it came with) */
+#define PRE_NAME 20                              /* its name, from here: 15 letters, a 0, and a check */
+#define PRE_LEN (PRE_NAME + EN_PRE_NAME + 1)
+_Static_assert(PRE_AT + PRE_LEN <= EN_SEQ_N && EN_NPRE <= NPIECES, "room for the presets");
+static uint8_t pre_sum(const uint8_t *q)
+{
+    uint8_t s = 0x5A;
+    int i;
+    for (i = 0; i < 18; i++)
+        s = (uint8_t)((s << 1 | s >> 7) ^ q[i]);
+    return s;
+}
+uint32_t project_pre_get(int i, int8_t k[4][4])
+{
+    const uint8_t *q = &proj.slot[i].pings[PRE_AT];
+    uint32_t slots = 0;
+    int p;
+    if (q[0] != PRE_MARK || q[18] != pre_sum(q) || !q[1])
+        return 0;
+    for (p = 1; p < EN_NPED; p++)
+        if (q[1] >> (p - 1) & 1u) {
+            if (slots >> en_ped_slot(p) & 1u)    /* (one a slot) */
+                return 0;
+            slots |= 1u << en_ped_slot(p);
+        }
+    memcpy(k, q + 2, 16);
+    return (uint32_t)q[1] << 1;
+}
+void project_pre_set(int i, uint32_t on, int8_t k[4][4])   /* on 0: none kept */
+{
+    uint8_t *q = &proj.slot[i].pings[PRE_AT];
+    memset(q, 0, PRE_LEN);                       /* (its name too: another chain, another name) */
+    if (!on)
+        return;
+    q[0] = PRE_MARK, q[1] = (uint8_t)(on >> 1);
+    memcpy(q + 2, k, 16);
+    q[18] = pre_sum(q);
+}
+int project_pre_gone(int i)
+{
+    const uint8_t *q = &proj.slot[i].pings[PRE_AT];
+    return q[0] == PRE_GONE && q[1] == 0 && q[18] == pre_sum(q);
+}
+void project_pre_remove(int i)
+{
+    uint8_t *q = &proj.slot[i].pings[PRE_AT];
+    memset(q, 0, PRE_LEN);
+    q[0] = PRE_GONE;
+    q[18] = pre_sum(q);
+}
+static uint8_t pre_name_sum(const uint8_t *q)
+{
+    uint8_t s = 0x3C;
+    int i;
+    for (i = 0; i < EN_PRE_NAME; i++)
+        s = (uint8_t)((s << 1 | s >> 7) ^ q[i]);
+    return s;
+}
+void project_pre_name(int i, char *t)
+{
+    const uint8_t *q = &proj.slot[i].pings[PRE_AT + PRE_NAME];
+    int j;
+    t[0] = 0;
+    if (q[EN_PRE_NAME] != pre_name_sum(q) || q[EN_PRE_NAME - 1])
+        return;
+    for (j = 0; j < EN_PRE_NAME; j++)
+        if (q[j] && (q[j] < 32u || q[j] > 126u))
+            return;
+    memcpy(t, q, EN_PRE_NAME);
+}
+void project_pre_name_set(int i, const char *t)
+{
+    uint8_t *q = &proj.slot[i].pings[PRE_AT + PRE_NAME];
+    int j;
+    memset(q, 0, EN_PRE_NAME + 1);
+    for (j = 0; j < EN_PRE_NAME - 1 && t[j]; j++)
+        q[j] = (uint8_t)t[j];
+    if (j)
+        q[EN_PRE_NAME] = pre_name_sum(q);
+}
+/* the shelf: the pedals taken off it (bit p - 1), after the chain's two bytes, and a check: a save from before has all */
+#define SHELF_ALL ((uint8_t)((1u << (EN_NPED - 1)) - 1u))
+uint32_t project_shelf(void)
+{
+    const uint8_t off = proj.slot[0].pings[6];
+    if (proj.slot[0].pings_ok != PED_KEPT || proj.slot[0].pings[7] != (off ^ 0x5Au) || !(SHELF_ALL & ~off))
+        return (uint32_t)SHELF_ALL << 1;
+    return (uint32_t)(SHELF_ALL & ~off) << 1;
+}
+void project_shelf_set(uint32_t on)
+{
+    project_pedal();                             /* (the slots marked as the pedals') */
+    proj.slot[0].pings[6] = (uint8_t)(SHELF_ALL & ~(on >> 1));
+    proj.slot[0].pings[7] = proj.slot[0].pings[6] ^ 0x5Au;
+}
 void project_pedal(void)                         /* the pedal and its knobs as they are now, to be saved */
 {
     int i, p;

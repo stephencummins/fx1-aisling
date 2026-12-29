@@ -2,74 +2,72 @@
 
 <img src="docs/card-fx1.png" width="240" height="240" alt="AISLING FX-1: a gold 8-bit harp on green, with FX beside it">
 
-**[Download 1.2](https://github.com/stephencummins/fx1-aisling/releases/tag/v1.2)** · **[Manual](docs/FX1.md)** ·
-**[Controls](docs/img/fx1-controls.svg)** · **[AISLING](https://aisling.stephen8n.com/)**
+**[Download 2.0](https://github.com/stephencummins/fx1-aisling/releases/tag/v2.0)** · **[Manual](docs/FX1.md)** ·
+**[The pedals](https://aisling.stephen8n.com/fx1/pedals/)** · **[AISLING](https://aisling.stephen8n.com/)**
 
 By CU_STE · [www.stephen8n.com](https://www.stephen8n.com)
 
 ## What?
 
-AISLING FX-1 turns an M-VAVE FM-1 into an effects box for a computer. Connect the FM-1 to the computer with a USB
-cable and choose **AISLING FX-1** as the computer's sound output: whatever the computer plays (a song, a track in your
-music software, a browser tab) comes in over the cable, goes through AISLING's filter, its echo and its plate reverb
-and the effects on its keys, and comes out of the FM-1's 3.5 mm socket. The same sound goes back up the cable too, so
-the computer can record it. It needs no driver: it is a standard USB audio device, 44.1 kHz, 16-bit, stereo.
+AISLING FX-1 turns an M-VAVE FM-1 into a box of eight effects pedals. The sound comes in over its USB socket: from a
+microphone, a guitar or a pickup through a USB sound card, or from a computer that uses **AISLING FX-1** as its sound
+output. It goes through one pedal, or a chain of up to four, and comes out of the FM-1's 3.5 mm socket. From a computer,
+the same sound goes back up the cable too, so it can be recorded. It needs no driver: it is a standard USB audio
+device, 44.1 kHz, 16-bit, stereo.
+
+![The eight pedals: Undertoad, Snailmale, Man-Moth, Pygmalion, Newtral, L-ion, Mogpie and Pan](docs/img/fx1-pedals.png)
+
+**The pedals are new in 2.0.** 1.2 had AISLING's filter, echo, reverb and key effects instead.
 
 It is [AISLING](https://github.com/stephencummins/fm1-aisling) with its voices taken out: no harps, no drone, no flute,
-only what the computer sends. The same source builds both; `--fx` builds this one.
+only the sound that comes in. The same source builds both; `--fx` builds this one.
 
-**New in 1.2: no computer needed.** A microphone or an instrument can go in through a USB sound card instead (Setup's
-Input: Card). The FM-1 gives the card no power, so it takes a USB-C charge splitter and a charger, or a powered hub.
+**No computer needed.** A microphone or an instrument can go in through a USB sound card: press GLO and
+set Input to Card. The FM-1 gives the card no power, so it takes a USB-C charge splitter and a charger, or a powered hub.
 How to: [the manual](docs/FX1.md#a-sound-card-instead-of-a-computer).
 
-**Status: 1.2.** The new input, AISLING's new look and the quilt of gnomes; the effects are 1.1's. The release has run on
-one FM-1 (the first flash chip) with a Mac's sound, and a test build of the same code on another (the second flash chip), with a
-Mac's sound and with a microphone through one sound card. 1.0 and 1.1 ran on an FM-1 before it. Not yet known: the latency, a long session, other computers and other sound cards. The
-[manual](docs/FX1.md#8-what-has-been-tried) keeps the list.
+**Status.** The pedals have been played on one FM-1, with a harp and a clip-on microphone, and with an electric guitar. Pan, the presets, and adding and removing
+pedals are newer: on that FM-1, and tested in the simulator. Not yet known: how hard a chain of four works the processor, the latency, a long session, and
+other sound cards. The [manual](docs/FX1.md#8-what-has-been-tried) keeps the list.
 
-**Saved settings.** FX-1 is AISLING underneath, so it saves where AISLING does, in AISLING's own format, and reads
-what AISLING saved: it starts on the piece AISLING was playing, with that piece's echo and reverb, and a save in FX-1
-stores its settings as that piece's. It doesn't save by itself: hold GLO (or SAVE) for half a second. It doesn't read
-what NACHTFAHRT, DUB-1 or AMB-1 saved (it starts on AISLING's own recipes), and they save in the same place in the
-FM-1's memory, so a save in FX-1 replaces theirs, and theirs replaces FX-1's. Installing another firmware may lose
-what FX-1 saved. FX-1 uses no samples.
+**Saved settings.** It doesn't save by itself: hold GLO (or SAVE) for half a second. That keeps every pedal's knobs, the
+chain and the settings. FX-1 is AISLING underneath and saves where AISLING does. NACHTFAHRT, DUB-1 and AMB-1 save in the same
+place in the FM-1's memory, so a save in FX-1 replaces theirs, and theirs replaces FX-1's. Installing another firmware may
+lose what FX-1 saved. FX-1 uses no samples.
 
-**MIDI.** FX-1 sends no notes and no clock. With Setup's MIDI out on, an effect you play sends its CC on channel 16.
-What comes in is as in AISLING: CC 74 the Filter, CC 16 to 19 the page's four knobs, each effect's own CC, and a
-program change chooses a piece (and with it the echo's and the reverb's settings).
+**MIDI.** FX-1 sends none. Coming in, a program change (0 to 7) chooses a pedal, and CC 16 to 19 turn the four knobs of the
+pedal on the screen.
 
 ## In short
 
 | | |
 |---|---|
 | MASTER | The level at the 3.5 mm socket (the stream back to the computer doesn't follow it) |
-| HOME's knobs | **Filter** (off in the middle; low-pass down, high-pass up) · **Echo** · **Reverb** · **Dry** (0: only the echo and the plate, for a send and return; 100 at every start) |
-| FX | The Space page (Echo, Echo time, Feedback, Reverb); again, the Echo page (Blur, Tone, Width, Size) |
-| SEL | PERFORM: 17 of its 27 keys are effects on the computer's sound while held; the knobs Filter, Wet, Chorus |
-| Black keys | Shimmer, Freeze, Macalla and Fras, while held |
-| REC | A tap: hold (the echo and the plate repeat what they have); held: the effects grid on the white keys |
-| PLAY | Play / rest: the sound comes through either way; playing, the Filter and the echo drift a little by themselves |
-| PRESETS | The piece underneath: its echo and reverb settings and its tempo, which the echo's time counts in |
-| GLO | Setup (Input: a computer or a sound card, MIDI out, Save, the sleep timer). Held: save |
+| KNOBS 1 to 4 | The pedal's four knobs |
+| White keys 1 to 8, or PRESETS | A pedal: Undertoad (reverb and wah), Snailmale (holds a chord), Man-Moth (chorus and other movement), Pygmalion (drive and fuzz), Newtral (tape echo), L-ion (synths that follow you), Mogpie (stutters and backwards bits), Pan (panpipes that circle your head) |
+| Hold one white key, tap another | Chain them, up to four |
+| White keys 9 to 14 | Six presets. Hold for a second to keep your own there, four seconds to bring the original back |
+| White keys 15 and 16 | Snailmale lets go, or catches |
+| GLO | The settings (Input, Screen, Lights, Save); again, the list of pedals. Held: save |
+| GLO twice, then hold a pedal's key two seconds | Takes that pedal off, or brings it back. [More presets](https://aisling.stephen8n.com/fx1/pedals/shelf/) go on from a computer |
+| HOME | The pedal |
 
-The voices' pages (ENV, ARP, LFO, SEQ, SAVE, EDIT) are still there and change nothing you can hear. The screen shows
-the sound coming in: its state (NO COMPUTER, NOTHING SENT YET, OPEN, NO PACKETS, PLAYING), the level left and right,
-and the stream's counts. The [manual](docs/FX1.md) has every control, key and count.
+The [manual](docs/FX1.md) has every pedal and knob.
 
 ## Installing
 
 Install it from Chrome or Edge on [its install page](https://aisling.stephen8n.com/fx1/install/). Or download
-`aislingfx-1.2.fwsc` from [the 1.2 release](https://github.com/stephencummins/fx1-aisling/releases/tag/v1.2)
+`aislingfx-2.0.fwsc` from [the 2.0 release](https://github.com/stephencummins/fx1-aisling/releases/tag/v2.0)
 and install it over AISLING, another firmware or the stock one with the command-line installer, which is in this
 repository (Python 3 with mido and python-rtmidi; the FM-1 connected by USB):
 
 ```
 git clone https://github.com/stephencummins/fx1-aisling
 pip3 install mido python-rtmidi
-python3 fx1-aisling/tools/fm1_install.py aislingfx-1.2.fwsc
+python3 fx1-aisling/tools/fm1_install.py aislingfx-2.0.fwsc
 ```
 
-Its identity is FM-1_391 and six digits (1.2 is FM-1_391010200), so The Firmware Hub and AISLING's web installer
+Its identity is FM-1_391 and six digits (2.0 is FM-1_391020000), so The Firmware Hub and AISLING's web installer
 don't take it for AISLING. To go back, install AISLING from its [web installer](https://aisling.stephen8n.com/install/),
 or the stock firmware ([Back to stock](https://aisling.stephen8n.com/install/#stock)).
 
@@ -79,7 +77,7 @@ The toolchain is AISLING's, NACHTFAHRT's and DUB-1's (see [BUILDING.md](BUILDING
 
 ```
 tests/run_tests.sh      # the engine, the platform, the app in a simulator, FX-1's own tests
-./build.sh --fx         # build/aislingfx-dev.fwsc (--release 1.2 --fx: build/aislingfx-1.2.fwsc)
+./build.sh --fx         # build/aislingfx-dev.fwsc (--release 2.0 --fx: build/aislingfx-2.0.fwsc)
 ./build.sh              # without --fx: AISLING, byte for byte
 ```
 

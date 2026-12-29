@@ -70,6 +70,17 @@ int screen_light(void);                  /* the screen now: proj.light, or (2) a
 void piece_recipe(int i, int16_t *par, uint16_t *pool);   /* piece i's recipe, of the bank playing */
 uint32_t proj_obj(void);                 /* the playing bank's storage object */
 void project_piece(int i);               /* the playing piece kept, piece i taken up as it was left */
+#define EN_NPRE 6                        /* (AISLING FX-1) the presets: a chain and its knobs; none kept: 0 */
+uint32_t project_pre_get(int i, int8_t k[4][4]);
+void project_pre_set(int i, uint32_t on, int8_t k[4][4]);
+/* the shelf: which pedals are on it (bit p, as en_chain; all, until one is taken off), and a preset taken off */
+#define EN_PRE_NAME 16                   /* (a preset's own name, with its 0) */
+uint32_t project_shelf(void);
+void project_shelf_set(uint32_t on);
+int project_pre_gone(int i);
+void project_pre_remove(int i);
+void project_pre_name(int i, char *t);   /* "": none, it's named after its pedals */
+void project_pre_name_set(int i, const char *t);
 void project_pedal(void);                /* (AISLING FX-1) the pedal and its knobs, kept for the next save */
 void project_piece_reset(void);          /* the playing piece back to its recipe */
 

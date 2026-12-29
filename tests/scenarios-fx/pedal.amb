@@ -18,7 +18,7 @@ wait 300
 spin K3 200
 wait 1000
 shot pluck.png
-spin PRESET 4
+spin PRESET 3
 wait 2500
 expect pedal 2
 shot snail.png
@@ -37,7 +37,7 @@ wait 100
 shot snail-dry.png
 wait 5000
 shot snail-dark.png
-spin PRESET 4
+spin PRESET 3
 wait 2500
 expect pedal 3
 expect ped0 0
@@ -69,7 +69,7 @@ spin K4 -200
 wait 3000
 expect ped2 0
 shot moth-ends.png
-spin PRESET 4
+spin PRESET 3
 wait 2500
 expect pedal 4
 expect ped0 60
@@ -88,7 +88,7 @@ shot pyg-tone.png
 spin K4 -200
 wait 100
 shot pyg-dry.png
-spin PRESET 4
+spin PRESET 3
 wait 2500
 expect pedal 5
 expect ped0 60
@@ -113,7 +113,7 @@ spin K4 -200
 wait 100
 shot newt-dry.png
 # L-ion: four voices on the first knob
-spin PRESET 4
+spin PRESET 3
 wait 300
 expect pedal 6
 expect ped0 1
@@ -137,7 +137,7 @@ wait 100
 expect ped3 0
 shot lion-dry.png
 # Mogpie: four tricks on the first knob
-spin PRESET 4
+spin PRESET 3
 wait 300
 expect pedal 7
 expect ped0 3
@@ -161,15 +161,15 @@ spin K4 -200
 wait 100
 expect ped3 0
 shot mogpie-dry.png
-# Satyr
-spin PRESET 4
+# Pan
+spin PRESET 3
 wait 300
 expect pedal 8
-expect ped0 60
-expect ped1 60
-expect ped2 45
-expect ped3 60
-shot satyr.png
+expect ped0 25
+expect ped1 35
+expect ped2 35
+expect ped3 50
+shot pan.png
 spin K1 200
 wait 100
 expect ped0 100
@@ -182,28 +182,28 @@ expect ped2 0
 spin K4 200
 wait 100
 expect ped3 100
-spin PRESET 4
+spin PRESET 3
 wait 300
 expect pedal 1
-spin PRESET -4
+spin PRESET -3
 wait 300
 expect pedal 8
-spin PRESET -4
+spin PRESET -3
 wait 300
 expect pedal 7
-spin PRESET -4
+spin PRESET -3
 wait 300
 expect pedal 6
-spin PRESET -4
+spin PRESET -3
 wait 300
 expect pedal 5
-spin PRESET -4
+spin PRESET -3
 wait 300
 expect pedal 4
-spin PRESET -4
+spin PRESET -3
 wait 300
 expect pedal 3
-spin PRESET -4
+spin PRESET -3
 wait 300
 expect pedal 2
 tapkey w2
@@ -239,25 +239,25 @@ expect pedal 8
 tapkey w1
 wait 300
 expect pedal 2
-# PRESETS: four clicks a pedal; a stray click is forgotten after a pause, or when the knob turns back
-spin PRESET 3
+# PRESETS: three clicks a pedal; a stray click is forgotten after a pause, or when the knob turns back
+spin PRESET 2
 wait 300
 expect pedal 2
 spin PRESET 1
 wait 300
 expect pedal 3
-spin PRESET 3
+spin PRESET 2
 wait 1500
 spin PRESET 1
 wait 300
 expect pedal 3
-spin PRESET 2
-spin PRESET -3
+spin PRESET 1
+spin PRESET -2
 wait 100
 expect pedal 3
 spin PRESET -1
 wait 300
 expect pedal 2
-spin PRESET 8
+spin PRESET 6
 wait 300
 expect pedal 4

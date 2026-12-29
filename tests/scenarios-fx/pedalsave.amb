@@ -13,7 +13,7 @@ wait 300
 expect ped0 0
 expect ped2 -50
 expect dirty 1
-spin PRESET 4
+spin PRESET 3
 wait 300
 expect pedal 2
 expect ped0 70
@@ -34,7 +34,7 @@ expect ped0 70
 expect ped1 0
 expect ped2 0
 expect ped3 100
-spin PRESET -4
+spin PRESET -3
 wait 300
 expect pedal 1
 expect ped0 0
@@ -47,11 +47,11 @@ release GLO
 wait 300
 expect ped0 75
 expect ped2 38
-spin PRESET 4
+spin PRESET 3
 wait 300
 expect ped1 0
 # Man-Moth: his Type is one of four, his Depth goes past the others' third knob; both kept
-spin PRESET 4
+spin PRESET 3
 wait 300
 expect pedal 3
 expect ped2 60
@@ -71,7 +71,7 @@ expect pedal 3
 expect ped0 2
 expect ped2 90
 # Pygmalion: his own four, kept too, and nobody else's moved
-spin PRESET 4
+spin PRESET 3
 wait 300
 expect pedal 4
 expect ped0 60
@@ -93,12 +93,12 @@ expect ped0 60
 expect ped1 0
 expect ped2 -50
 expect ped3 30
-spin PRESET -4
+spin PRESET -3
 wait 300
 expect ped0 2
 expect ped2 90
 # Newtral: his Wear runs from nothing up; kept, and Pygmalion's as they were
-spin PRESET 8
+spin PRESET 6
 wait 300
 expect pedal 5
 expect ped2 45
@@ -118,12 +118,12 @@ expect ped0 0
 expect ped1 50
 expect ped2 100
 expect ped3 100
-spin PRESET -4
+spin PRESET -3
 wait 300
 expect ped1 0
 expect ped2 -50
 # L-ion: his Voice kept, and Newtral's as they were
-spin PRESET 8
+spin PRESET 6
 wait 300
 expect pedal 6
 spin K1 2
@@ -142,7 +142,7 @@ expect ped0 3
 expect ped1 55
 expect ped2 100
 expect ped3 60
-spin PRESET -4
+spin PRESET -3
 wait 300
 expect ped0 0
 expect ped2 100
@@ -165,7 +165,7 @@ expect ped0 1
 expect ped1 100
 expect ped2 65
 expect ped3 80
-# Satyr
+# Pan
 tapkey w7
 wait 300
 spin K1 200
@@ -180,6 +180,6 @@ reboot
 wait 1500
 expect pedal 8
 expect ped0 100
-expect ped1 60
+expect ped1 35
 expect ped2 0
-expect ped3 60
+expect ped3 50

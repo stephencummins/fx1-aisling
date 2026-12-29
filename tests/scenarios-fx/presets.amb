@@ -1,0 +1,82 @@
+# (AISLING FX-1) the presets, on the white keys 9 to 14: a tap loads a chain and its knobs; held a second, what plays is
+# kept there and saved; held four, the one it came with is back
+wait 600
+tapkey w8
+wait 200
+# Moth-newt-toad
+expect chain 21
+expect pedal 3
+expect ped1 35
+shot pre-1.png
+tapkey w13
+wait 200
+expect chain 25
+expect pedal 4
+expect ped0 35
+shot pre-6.png
+tapkey w12
+wait 200
+expect chain 67
+expect pedal 7
+shot pre-5.png
+tapkey w9
+wait 200
+expect chain 129
+expect pedal 8
+expect ped0 25
+shot pre-2.png
+# changed, and kept on key 11 (it had L-ion and Undertoad)
+spin K1 10
+wait 200
+expect ped0 35
+key w10 down
+wait 1300
+key w10 up
+wait 300
+expect chain 129
+expect dirty 0
+shot pre-kept.png
+tapkey w8
+wait 200
+expect chain 21
+reboot
+wait 600
+tapkey w10
+wait 200
+expect chain 129
+expect pedal 8
+expect ped0 35
+# the others are as they came
+tapkey w11
+wait 200
+expect chain 3
+expect pedal 2
+expect ped0 75
+# held on: its own chain again, saved
+key w10 down
+wait 4400
+key w10 up
+wait 300
+expect chain 33
+expect pedal 6
+expect ped0 3
+reboot
+wait 600
+tapkey w10
+wait 200
+expect chain 33
+tapkey w7
+wait 200
+expect chain 128
+tapkey w8
+wait 200
+press GLO
+wait 60
+release GLO
+wait 1600
+shot pre-list.png
+press GLO
+wait 60
+release GLO
+wait 1600
+shot pre-list2.png

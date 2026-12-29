@@ -14,7 +14,7 @@ tapkey w0
 wait 200
 expect chain 27
 expect pedal 1
-# another of a kind takes its place (Satyr for Newtral)
+# another of a kind takes its place (Pan for Newtral)
 tapkey w7
 expect chain 139
 key w3 up
@@ -26,10 +26,10 @@ expect chain 139
 spin K1 -20
 expect ped0 50
 # PRESETS goes round the chain
-spin PRESET 4
+spin PRESET 3
 wait 100
 expect pedal 1
-spin PRESET 4
+spin PRESET 3
 wait 100
 expect pedal 4
 expect chain 139

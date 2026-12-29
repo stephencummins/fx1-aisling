@@ -243,7 +243,7 @@ extern int32_t *en_usb_out;
 extern const int16_t *en_fx_in;
 extern int en_fx_dry;                            /* how much of it goes straight to the output, 0 .. 100 (100 at start);
                                                   * the echo and the plate are fed whatever this says, so 0 is all wet */
-#define EN_NPED 9                                /* (none, Undertoad, Snail, Man-Moth, Pygmalion, Newtral, L-ion, Mogpie, Satyr) */
+#define EN_NPED 9                                /* (none, Undertoad, Snail, Man-Moth, Pygmalion, Newtral, L-ion, Mogpie, Pan) */
 #define EN_MOTH 3
 #define EN_MOTHS 7                               /* (his Types) */
 #define EN_PYG 4
@@ -263,13 +263,15 @@ extern int en_ped_k[EN_NPED][4];                 /* each one's own knobs, 0 .. 1
                                                   * Wah, Dry; Snail: Hold, Fade, Tone, Dry; Man-Moth: Type (chorus, flanger, phaser,
                                                   * tremolo), Speed, Depth, Dry; Pygmalion: Drive, Fuzz, Tone, Dry;
                                                   * Newtral: Time, Repeats, Wear, Dry; L-ion: Voice, Glow, Tail, Dry;
-                                                  * Mogpie: Trick, Size, Chance, Dry; Satyr: Buzz, Ring, Drone, Dry */
+                                                  * Mogpie: Trick, Size, Chance, Dry; Pan: Breath, Swell, Circle, Dry */
 extern uint16_t en_chain;                        /* the pedals on together, bit p: pedal p; en_pedal, the one shown, among them */
 static inline int en_ped_slot(int p) { return p == 1 ? 3 : p == 2 ? 2 : p == EN_NEWT || p >= EN_MOG ? 1 : 0; }   /* its place in
                                                   * a chain, one pedal in each: 0 the sound, 1 the tape, 2 Snail, 3 Undertoad */
 #define en_ped en_ped_k[en_pedal]                /* the ones in use */
 extern float en_ped_wah;                         /* the second meter, 0 .. 1: Undertoad's wah, heel to toe; what Snail holds; Man-Moth's sway;
                                                   * how hard Pygmalion bites; Newtral's repeats; L-ion's loudest voice */
+extern float en_ped_at;                          /* where along his pipes Pan blows, 0 the longest .. 1 the shortest */
+extern float en_ped_ang;                         /* how far round you his first pipe is, 0 .. 1 of a turn from in front, to the right */
 extern volatile uint8_t en_ped_key;              /* Snail's keys: 1 catch what sounds now and keep it, 2 let it go */
 extern uint8_t en_ped_kept;                      /* .. a chord caught by the key: kept till it is let go */
 extern float en_fx_level[2];                     /* its peak, L and R, 0 .. 1 of full scale, falling slowly: the meters */

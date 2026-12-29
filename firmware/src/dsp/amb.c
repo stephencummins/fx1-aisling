@@ -5340,10 +5340,10 @@ int en_state_ok(void)                           /* (host tests) the plate's and 
  * away, and the tail stays one octave down however long it rings. Mono, 11.025 kHz.
  * The wah: a resonant band swept 350 Hz .. 2.2 kHz. Turned right, each pluck opens it (the level followed, against
  * its own slow peak, so soft and loud playing sweep alike); turned left, it rocks slowly by itself */
-const int8_t EN_PED_DEF[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}, {60, 45, 0, 30}, {60, 50, 45, 100}, {1, 55, 45, 60}, {3, 50, 65, 80}, {60, 60, 45, 60}};
+const int8_t EN_PED_DEF[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}, {60, 45, 0, 30}, {60, 50, 45, 100}, {1, 55, 45, 60}, {3, 50, 65, 80}, {25, 35, 35, 50}};
 uint16_t en_chain;
-int en_pedal, en_ped_k[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}, {60, 45, 0, 30}, {60, 50, 45, 100}, {1, 55, 45, 60}, {3, 50, 65, 80}, {60, 60, 45, 60}};
-float en_ped_wah;
+int en_pedal, en_ped_k[EN_NPED][4] = {{0, 0, 0, 100}, {75, 80, 38, 100}, {70, 100, 0, 100}, {0, 40, 60, 100}, {60, 45, 0, 30}, {60, 50, 45, 100}, {1, 55, 45, 60}, {3, 50, 65, 80}, {25, 35, 35, 50}};
+float en_ped_wah, en_ped_at = 0.5f, en_ped_ang;
 #define UND_N 2048
 #define UND_LO 8
 #define UND_SEEK 160                             /* (a whole wave down to ~70 Hz) */
@@ -6085,7 +6085,7 @@ static void mog_reset(void);
 static void satyr_reset(void);
 static void newt_step(uint32_t n)                /* once a chunk, whatever the pedal: whose the tape is, the knobs eased */
 {
-    const uint8_t on = (uint8_t)ped_in_slot(ped_on(), 1);   /* (Mogpie and Satyr have it too) */
+    const uint8_t on = (uint8_t)ped_in_slot(ped_on(), 1);   /* (Mogpie and Pan have it too) */
     const float e = fm_minf((float)n * (1.0f / EN_SR) / 0.03f, 1.0f), dt = (float)n * (1.0f / EN_SR);
     if (on != nt_on) {                           /* it changes hands: wiped first, a little a chunk, silent meanwhile */
         nt_on = on, nt_clr = TAPE_N;
@@ -6254,109 +6254,6 @@ static inline void mogpie(float in, float *l, float *r)   /* a sample: the sound
     *l = mg_yl[0], *r = mg_yr[0];
 }
 static inline float svf_lp(const float *c, float *s, float x, float *bp);
-/* (AISLING FX-1) Satyr, a sitar made of the harp. Three things: the bridge, which buzzes (each note's wave grazes it, and
- * the buzz slides down as the note dies); eleven strings nobody touches, C4 to G5 on the white notes, that ring when
- * their own note is played; and a drone, C3, G3 and C4, plucked in turn by the harp's own plucks. The strings are loops
- * on the tape (Newtral's and Mogpie's: one of the three has it), at half the rate, and each one's length gives a little
- * as it swings, which is its own buzz */
-#define SA_N 14
-#define SA_LEN 256
-static struct {
-    float d, g, lp, y;                           /* its length in samples, what is left a turn, its damping, where it is */
-} sa_v[SA_N] EN_POOL;
-static float sa_bz, sa_dr, sa_rg, sa_env, sa_pk, sa_f, sa_s, sa_c[4], sa_sv[2], sa_acc, sa_yl[2], sa_yr[2], sa_lv, sa_hp, sa_amp, sa_nz;
-static int sa_w, sa_wait, sa_burst, sa_turn;
-static uint8_t sa_odd;
-static void satyr_reset(void)
-{
-    int k;
-    for (k = 0; k < SA_N; k++)
-        sa_v[k].lp = sa_v[k].y = 0.0f;
-    sa_env = sa_pk = sa_f = sa_s = sa_sv[0] = sa_sv[1] = sa_acc = sa_yl[0] = sa_yl[1] = sa_yr[0] = sa_yr[1] = sa_lv = sa_hp = sa_nz = 0.0f;
-    sa_w = sa_wait = sa_burst = sa_turn = 0, sa_odd = 0;
-}
-static void satyr_step(uint32_t n)               /* once a chunk */
-{
-    static const int8_t NOTE[SA_N] = {0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 19, -12, -5, 0};   /* semitones from C4 */
-    const float dt = (float)n * (1.0f / EN_SR), e = fm_minf(dt / 0.03f, 1.0f), r = (float)en_ped_k[EN_SAT][1] * 0.01f;
-    const float t60 = 0.5f * fm_exp2f(4.0f * r);   /* (half a second .. 8) */
-    int k;
-    for (k = 0; k < SA_N; k++) {
-        const float d = NT_SR / (261.626f * fm_exp2f((float)NOTE[k] * (1.0f / 12.0f)));
-        sa_v[k].d = d - 0.43f;                   /* (less what the damping holds back) */
-        sa_v[k].g = fm_exp2f(-9.966f * d / ((k < 11 ? t60 : 5.0f) * NT_SR));
-        sa_v[k].lp = fm_flush(sa_v[k].lp);
-    }
-    sa_bz += ((float)en_ped_k[EN_SAT][0] * 0.01f - sa_bz) * e;
-    sa_dr += ((float)en_ped_k[EN_SAT][2] * 0.01f - sa_dr) * e;
-    sa_rg += (fm_minf(4.0f * r, 1.0f) - sa_rg) * e;   /* (Ring at 0 is none; by 25 it is all there, and then it is how long) */
-    sa_pk = fm_maxf(sa_pk * (1.0f - fm_minf(dt / 1.2f, 1.0f)), sa_env);
-    svf_coefs(sa_c, 900.0f * fm_exp2f(2.1f * fm_minf(sa_env / (sa_pk + 0.002f), 1.0f)), 0.35f);
-    en_ped_wah = fm_minf(1.5f * fm_sqrtf(sa_lv), 1.0f);
-    sa_lv = fm_flush(sa_lv * (1.0f - fm_minf(dt / 0.12f, 1.0f)));
-    sa_env = fm_flush(sa_env), sa_f = fm_flush(sa_f), sa_s = fm_flush(sa_s), sa_hp = fm_flush(sa_hp), sa_nz = fm_flush(sa_nz);
-    sa_sv[0] = fm_flush(sa_sv[0]), sa_sv[1] = fm_flush(sa_sv[1]);
-}
-static inline void satyr(float in, float *l, float *r)   /* a sample: the sound in, all but the dry out */
-{
-    static const int8_t TURN[4] = {1, 2, 2, 0};  /* the drone's strings: Pa, Sa, Sa, low Sa */
-    const float a = fm_fabsf(in);
-    float h, bp, bz, x, yl = 0.0f, yr = 0.0f, ex;
-    int k;
-    sa_env += (a - sa_env) * (a > sa_env ? 0.02f : 0.0005f);
-    h = in / (sa_env + 0.004f) - 0.35f;          /* (the wave at one size however soft, and only its crests) */
-    h = h > 0.0f ? fm_minf(h * h, 4.0f) : 0.0f;
-    svf_lp(sa_c, sa_sv, h, &bp);
-    bz = 4.0f * sa_bz * sa_env * bp;
-    sa_acc += in + 0.07f * bz;
-    if ((sa_odd ^= 1u) != 0u) {
-        *l = bz + 0.5f * (sa_yl[0] + sa_yl[1]), *r = bz + 0.5f * (sa_yr[0] + sa_yr[1]);
-        return;
-    }
-    x = fm_clampf(0.5f * sa_acc, -2.0f, 2.0f), sa_acc = 0.0f;
-    ex = fm_fabsf(x);
-    sa_f += (ex - sa_f) * (ex > sa_f ? 0.05f : 0.004f);
-    sa_s += (sa_f - sa_s) * 0.0008f;
-    sa_wait -= sa_wait > 0;
-    if (!sa_wait && sa_f > 1.8f * sa_s + 0.004f) {   /* a pluck: the drone's next string */
-        sa_turn = (sa_turn + 1) & 3, sa_wait = (int)(NT_SR * 0.30f);
-        sa_burst = (int)sa_v[11 + TURN[sa_turn]].d, sa_amp = 0.0f;
-    }
-    sa_amp = fm_maxf(sa_amp, sa_f);
-    sa_hp += 0.25f * (x - sa_hp);
-    ex = 0.020f * sa_rg * (x + 1.5f * (x - sa_hp));       /* (the front of a note stirs them all a little) */
-    sa_w = (sa_w + 1) & (SA_LEN - 1);
-    for (k = 0; k < SA_N; k++) {
-        int16_t *const b = tape + k * SA_LEN;
-        const float d = sa_v[k].d - 1.6f * sa_bz * fm_clampf(5.0f * sa_v[k].y, 0.0f, 1.0f);   /* (against the bridge: shorter) */
-        const int i = (int)d;
-        const float s0 = (float)b[(sa_w - i) & (SA_LEN - 1)], s1 = (float)b[(sa_w - i - 1) & (SA_LEN - 1)];
-        const float y = (s0 + (s1 - s0) * (d - (float)i)) * (1.0f / 12000.0f);
-        float w;
-        sa_v[k].lp += 0.70f * (y - sa_v[k].lp);
-        sa_v[k].y = y;
-        w = sa_v[k].g * sa_v[k].lp;
-        if (k < 11) {
-            w += ex;
-            if (k & 1)
-                yl += y, yr += 0.35f * y;
-            else
-                yr += y, yl += 0.35f * y;
-        } else {
-            if (sa_burst > 0 && k == 11 + TURN[sa_turn]) {
-                sa_nz += 0.45f * ((cl_frand() * 2.0f - 1.0f) - sa_nz);
-                w += 3.8f * sa_dr * fm_minf(sa_amp, 0.5f) * sa_nz;
-                sa_burst--;
-            }
-            yl += 0.8f * y, yr += 0.8f * y;
-        }
-        b[sa_w] = s16(fm_clampf(w, -2.5f, 2.5f));
-    }
-    ex = fm_fabsf(yl) + fm_fabsf(yr);
-    sa_lv = ex > sa_lv ? ex : sa_lv;
-    sa_yl[0] = sa_yl[1], sa_yl[1] = yl, sa_yr[0] = sa_yr[1], sa_yr[1] = yr;
-    *l = bz + sa_yl[0], *r = bz + sa_yr[0];      /* (and half way to the next on the odd sample) */
-}
 /* (AISLING FX-1) L-ion, a synth played by the harp. A narrow listener on every semitone from C4 to C6 (a tuned one-pole
  * twice, at a quarter of the rate) says which strings sound and how loudly, chords and all; the six loudest get a voice
  * each, which follows its string's loudness up at once and down no faster than Tail lets it, and its string's own
@@ -6537,6 +6434,188 @@ static inline float lion(float in)               /* a sample: the sound in, the 
     y = y / (1.0f + 0.9f * fm_fabsf(y));
     ln_y0 = ln_y1, ln_y1 = y;
     return ln_y0;
+}
+/* (AISLING FX-1) Pan (a satyr), panpipes blown by the harp. L-ion's listeners again (its table of turns; the state is his own,
+ * for both can be on) say which strings sound; the six loudest get a pipe each, at the string's own pitch and tuning. A
+ * pipe is stopped at one end, so it has the odd overtones only: a sine, a little of its twelfth, and air, which is noise
+ * through a narrow filter at the note. Each pluck starts it with a chiff, a puff that jumps to the twelfth. Worked out
+ * at half the rate. CIRCLE sends the pipes round your head, each on its own orbit and at its own pace: to a side by
+ * loudness and by the time between the ears (0.65 ms at most), and behind by being fainter and duller */
+#define SA_V 6
+static struct {
+    float ar, ai, br, bi;
+} sa_b[LN_N] EN_POOL;
+static struct {
+    float h, env, tgt, lv, ph, dt, cent, pr, pi, ch, age, c[4], s[2], pl, pr2, e, ce, ang, gl, gr, tl, tr, dl, dr, lp, lc, d[16];
+    int8_t k;                                    /* its semitone, -1 none */
+} sa_v[SA_V] EN_POOL;
+static float sa_acc, sa_yl[2], sa_yr[2], sa_br, sa_sw, sa_hi, sa_nz, sa_lfo, sa_lo = 7.0f, sa_up = 7.0f;
+static int sa_ph, sa_m, sa_w;
+static uint8_t sa_odd;
+static void satyr_reset(void)
+{
+    int k;
+    for (k = 0; k < LN_N; k++) {                 /* (L-ion's own numbers, the same ones: he may never have been on) */
+        const float w = FM_TWO_PI * 261.626f * fm_exp2f((float)k * (1.0f / 12.0f)) / LN_SR, q = 1.0f - 0.4f * 0.0595f * w;
+        ln_b[k].cs = q * fm_cosf(w), ln_b[k].sn = q * fm_sinf(w), ln_b[k].g = 1.0f - q;
+    }
+    memset(sa_b, 0, sizeof sa_b);
+    memset(sa_v, 0, sizeof sa_v);
+    for (k = 0; k < SA_V; k++)
+        sa_v[k].k = -1, sa_v[k].ang = (float)k * 0.382f, sa_v[k].ang -= sa_v[k].ang >= 1.0f ? 1.0f : 0.0f;
+    sa_acc = sa_yl[0] = sa_yl[1] = sa_yr[0] = sa_yr[1] = sa_hi = sa_nz = sa_lfo = 0.0f;
+    sa_ph = sa_m = 0, sa_odd = 0;
+}
+static void satyr_step(uint32_t n)               /* once a chunk: who sounds, and how each pipe is blown */
+{
+    const float dt = (float)n * (1.0f / EN_SR), e = fm_minf(dt / 0.03f, 1.0f);
+    const float swell = (float)en_ped_k[EN_SAT][1] * 0.01f, circ = (float)en_ped_k[EN_SAT][2] * 0.01f;
+    const float hold = 0.32f + 0.68f * swell;    /* (SWELL: from a short puff to a slow, long pad) */
+    const float wide = fm_minf(circ * 4.0f, 1.0f), turn = circ > 0.0f ? dt * 0.05f * fm_exp2f(4.6f * circ) : 0.0f;   /* (a turn in 15 s .. 0.8 s) */
+    const float at = fm_minf(dt / (0.030f * fm_exp2f(4.8f * swell)), 1.0f);  /* (up in 30 ms .. 0.8 s) */
+    const float dn = fm_exp2f(-dt / (0.04f * fm_exp2f(6.6f * hold)));        /* (half as loud in 40 ms .. 4 s) */
+    const float rl = fm_minf(dt / 0.03f, 1.0f);
+    float a[LN_N], top = 0.0f, pk = 0.0f;
+    int k, i, at_k = -1;
+    sa_br += ((float)en_ped_k[EN_SAT][0] * 0.01f - sa_br) * e;
+    sa_sw += (swell - sa_sw) * e;
+    for (k = 0; k < LN_N; k++) {
+        sa_b[k].ar = fm_flush(sa_b[k].ar), sa_b[k].ai = fm_flush(sa_b[k].ai);
+        sa_b[k].br = fm_flush(sa_b[k].br), sa_b[k].bi = fm_flush(sa_b[k].bi);
+        a[k] = 2.0f * fm_sqrtf(sa_b[k].br * sa_b[k].br + sa_b[k].bi * sa_b[k].bi);
+    }
+    for (k = LN_N - 1; k >= 0; k--) {            /* (a string's own overtones are not strings) */
+        if (k >= 12)
+            a[k] -= 0.5f * a[k - 12];
+        if (k >= 19)
+            a[k] -= 0.35f * a[k - 19];
+        a[k] = a[k] < 0.0f ? 0.0f : a[k];
+        top = a[k] > top ? a[k] : top;
+    }
+    for (i = 0; i < SA_V; i++)
+        sa_v[i].tgt = 0.0f;
+    for (k = 0; k < LN_N; k++) {
+        const float x = a[k];
+        int v = -1, f = -1;
+        for (i = 0; i < SA_V; i++)
+            if (sa_v[i].k == k)
+                v = i;
+        if (x < (v < 0 ? 0.0024f : 0.0010f) || x < (v < 0 ? 0.16f : 0.06f) * top || (k && a[k - 1] > x) || (k < LN_N - 1 && a[k + 1] >= x))
+            continue;
+        if (v < 0) {                             /* a new string: a free pipe, or the faintest if it is fainter */
+            for (i = 0; i < SA_V; i++)
+                if (f < 0 || (sa_v[i].k < 0 ? -1.0f : sa_v[i].env) < (sa_v[f].k < 0 ? -1.0f : sa_v[f].env))
+                    f = i;
+            if (sa_v[f].k >= 0 && sa_v[f].env > 0.5f * fm_sqrtf(x))
+                continue;
+            v = f;                               /* (its phase and its loudness go on, so taking it over makes no click) */
+            sa_v[v].k = (int8_t)k, sa_v[v].h = sa_v[v].lv = sa_v[v].cent = sa_v[v].pr = sa_v[v].pi = 0.0f;
+        }
+        sa_v[v].tgt = fm_sqrtf(x);
+        if (sa_v[v].tgt > 1.35f * sa_v[v].lv && sa_v[v].age > 0.07f)   /* plucked: a new puff */
+            sa_v[v].ch = sa_v[v].tgt, sa_v[v].age = 0.0f;
+        if (sa_m > 0) {                          /* (how far off its semitone the string is, as L-ion has it) */
+            const float w = FM_TWO_PI * 261.626f * fm_exp2f((float)k * (1.0f / 12.0f)) / LN_SR * (float)sa_m;
+            const float c = fm_cosf(w), s = fm_sinf(w), qr = sa_v[v].pr * c - sa_v[v].pi * s, qi = sa_v[v].pr * s + sa_v[v].pi * c;
+            const float br = sa_b[k].br, bi = sa_b[k].bi, re = br * qr + bi * qi, im = bi * qr - br * qi;
+            if (re > 1.0e-9f)
+                sa_v[v].cent += (fm_clampf(1.4427f * im / re / w, -0.036f, 0.036f) - sa_v[v].cent) * fm_minf(dt / 0.08f, 1.0f);
+            sa_v[v].pr = br, sa_v[v].pi = bi;
+        }
+    }
+    sa_m = 0;
+    sa_lfo += 4.7f * dt;
+    sa_lfo -= sa_lfo >= 1.0f ? 1.0f : 0.0f;
+    for (i = 0; i < SA_V; i++) {
+        const float late = fm_clampf(2.0f * (sa_v[i].age - 0.25f), 0.0f, 1.0f);   /* (a held note starts to waver) */
+        const float vib = 0.0045f * late * fm_sinf(FM_TWO_PI * (sa_lfo + 0.17f * (float)i));
+        float hz, p, x, z, g;
+        sa_v[i].ang += turn * (1.0f + 0.09f * (float)i);   /* (they drift past one another) */
+        sa_v[i].ang -= sa_v[i].ang >= 1.0f ? 1.0f : 0.0f;
+        sa_v[i].lp = fm_flush(sa_v[i].lp);
+        sa_v[i].age = fm_minf(sa_v[i].age + dt, 9.0f);
+        sa_v[i].lv += (sa_v[i].tgt - sa_v[i].lv) * fm_minf(dt / 0.05f, 1.0f);
+        sa_v[i].h = fm_maxf(sa_v[i].h * dn, sa_v[i].tgt);   /* the string's loudness, let down slowly; the pipe goes after it */
+        sa_v[i].env += (sa_v[i].h - sa_v[i].env) * (sa_v[i].h > sa_v[i].env ? at : rl);
+        sa_v[i].ch = fm_flush(sa_v[i].ch * fm_exp2f(-dt / 0.022f));
+        sa_v[i].s[0] = fm_flush(sa_v[i].s[0]), sa_v[i].s[1] = fm_flush(sa_v[i].s[1]);
+        if (sa_v[i].h < 0.004f && sa_v[i].env < 0.004f)
+            sa_v[i].h = sa_v[i].env = 0.0f, sa_v[i].k = sa_v[i].tgt > 0.0f ? sa_v[i].k : -1;
+        if (sa_v[i].env > pk) {
+            pk = sa_v[i].env;
+            at_k = pk > 0.03f ? sa_v[i].k : at_k;
+        }
+        if (sa_v[i].k < 0)
+            continue;
+        hz = 261.626f * fm_exp2f((float)sa_v[i].k * (1.0f / 12.0f) + sa_v[i].cent + vib + 0.005f * circ * fm_cosf(FM_TWO_PI * sa_v[i].ang));   /* (a little sharp coming, flat going) */
+        sa_v[i].dt = hz * (2.0f / EN_SR);
+        svf_coefs(sa_v[i].c, 2.0f * hz, 0.10f);
+        p = 0.45f * ((float)sa_v[i].k * (1.0f / 12.0f) - 1.0f);   /* (the pipes in a row: low ones left, high ones right) */
+        x = fm_sinf(FM_TWO_PI * sa_v[i].ang), z = 0.5f - 0.5f * fm_cosf(FM_TWO_PI * sa_v[i].ang);   /* right, and behind */
+        g = 1.0f - 0.4f * wide * z;
+        x = p + (0.92f * x - p) * wide;
+        sa_v[i].pl = 1.414f * g * fm_cosf(0.785398f * (1.0f + x)), sa_v[i].pr2 = 1.414f * g * fm_sinf(0.785398f * (1.0f + x));
+        sa_v[i].tl = 14.0f * wide * fm_maxf(x, 0.0f), sa_v[i].tr = 14.0f * wide * fm_maxf(-x, 0.0f);   /* (the far ear hears it later) */
+        sa_v[i].lc = 0.55f * (1.0f - 0.6f * wide * z);   /* (softened, his word: ~3 kHz in front) */
+    }
+    if (at_k >= 0) {                             /* the loudest pipe is where his mouth is: along the notes played lately, five
+                                                  * semitones of them at least, so a small tune moves him too */
+        const float x = (float)at_k, u = fm_minf(dt / 8.0f, 1.0f);
+        sa_lo = x < sa_lo ? x : sa_lo + (x - sa_lo) * u, sa_up = x > sa_up ? x : sa_up + (x - sa_up) * u;
+        en_ped_at = fm_clampf(0.5f + (x - 0.5f * (sa_lo + sa_up)) / fm_maxf(sa_up - sa_lo, 5.0f), 0.0f, 1.0f);
+    }
+    sa_hi += (pk - sa_hi) * e;
+    sa_nz = fm_flush(sa_nz);
+    en_ped_wah = fm_minf(2.6f * sa_hi, 1.0f), en_ped_ang = sa_v[0].ang;
+}
+static inline float sa_ear(const float *d, float t)     /* the pipe as one ear has it, t samples late */
+{
+    const int k = (int)t;
+    const float a = d[(sa_w - k) & 15];
+    return a + (d[(sa_w - k - 1) & 15] - a) * (t - (float)k);
+}
+static inline void satyr(float in, float *l, float *r)   /* a sample: the sound in, all but the dry out */
+{
+    float yl = 0.0f, yr = 0.0f, nz, air;
+    int i, k;
+    sa_acc += in;
+    if (++sa_ph >= 4) {                          /* the listeners */
+        const float x = 0.25f * sa_acc;
+        sa_ph = 0, sa_acc = 0.0f, sa_m++;
+        for (k = 0; k < LN_N; k++) {
+            const float c = ln_b[k].cs, s = ln_b[k].sn, g = ln_b[k].g;
+            const float ar = c * sa_b[k].ar - s * sa_b[k].ai + g * x, ai = s * sa_b[k].ar + c * sa_b[k].ai;
+            const float br = c * sa_b[k].br - s * sa_b[k].bi + g * ar, bi = s * sa_b[k].br + c * sa_b[k].bi + g * ai;
+            sa_b[k].ar = ar, sa_b[k].ai = ai, sa_b[k].br = br, sa_b[k].bi = bi;
+        }
+    }
+    if ((sa_odd ^= 1u) != 0u) {
+        *l = 0.5f * (sa_yl[0] + sa_yl[1]), *r = 0.5f * (sa_yr[0] + sa_yr[1]);
+        return;
+    }
+    nz = cl_frand() * 2.0f - 1.0f;
+    sa_w = (sa_w + 1) & 15;
+    sa_nz += 0.35f * (nz - sa_nz);               /* (the wind over the edge: no hiss at the very top) */
+    for (i = 0; i < SA_V; i++) {
+        float v, ch, p, o, bp;
+        if (sa_v[i].k < 0 && sa_v[i].e < 1.0e-4f)
+            continue;
+        v = sa_v[i].e += (sa_v[i].env - sa_v[i].e) * 0.012f;     /* (over 4 ms: a step a chunk would tick) */
+        ch = sa_v[i].ce += (sa_v[i].ch * (1.0f - 0.85f * sa_sw) - sa_v[i].ce) * 0.03f;
+        sa_v[i].ph = p = ln_wrap(sa_v[i].ph + sa_v[i].dt);
+        svf_lp(sa_v[i].c, sa_v[i].s, nz, &bp);
+        air = 0.9f * bp;
+        o = v * ((1.0f - 0.75f * sa_br) * (sine(p) + 0.06f * sine(3.0f * p) + 0.01f * sine(5.0f * p)) + sa_br * (air + 0.05f * sa_nz));
+        o += ch * (0.10f + 0.40f * sa_br) * (0.15f * sine(3.0f * p) + 0.18f * sa_nz + 0.6f * air);
+        sa_v[i].d[sa_w] = sa_v[i].lp += (o - sa_v[i].lp) * sa_v[i].lc;
+        sa_v[i].gl += (sa_v[i].pl - sa_v[i].gl) * 0.012f, sa_v[i].gr += (sa_v[i].pr2 - sa_v[i].gr) * 0.012f;
+        sa_v[i].dl += (sa_v[i].tl - sa_v[i].dl) * 0.004f, sa_v[i].dr += (sa_v[i].tr - sa_v[i].dr) * 0.004f;
+        yl += sa_v[i].gl * sa_ear(sa_v[i].d, sa_v[i].dl), yr += sa_v[i].gr * sa_ear(sa_v[i].d, sa_v[i].dr);
+    }
+    yl *= 0.48f, yr *= 0.48f;
+    yl = yl / (1.0f + 0.9f * fm_fabsf(yl)), yr = yr / (1.0f + 0.9f * fm_fabsf(yr));
+    sa_yl[0] = sa_yl[1], sa_yl[1] = yl, sa_yr[0] = sa_yr[1], sa_yr[1] = yr;
+    *l = sa_yl[0], *r = sa_yr[0];                /* (and half way to the next on the odd sample) */
 }
 #endif
 

@@ -60,7 +60,19 @@ enum { LK_OK, LK_BAD, LK_REFUSED, LK_SUM, LK_BUSY, LK_NONE };
 /* areas: the project as it plays; pieces 1..8's slots (LK_A_SLOT + i); the bytes saved in flash; (packs) the sound
  * pack installed (pack.h): read as it is; written whole, its length its header's, and kept at COMMIT, at rest (none
  * of it written: the pack removed). The project, the slots and the flash are the bank's that plays */
-enum { LK_A_PROJ, LK_A_SLOT, LK_A_FLASH = LK_A_SLOT + NPIECES, LK_A_PACK };
+enum { LK_A_PROJ, LK_A_SLOT, LK_A_FLASH = LK_A_SLOT + NPIECES, LK_A_PACK, LK_A_SHELF };
+#ifdef AISLING_FX
+#define LK_A_LAST LK_A_SHELF
+#define LK_PINGS(v) ((v) > 2u ? 1 : (v))         /* (2: a pedal's knobs and presets, project.c PED_KEPT: not a pattern) */
+/* the shelf (FX-1 2.0): a version (1), the pedals on it (bit p - 1), how many pedals and presets there are; then each
+ * preset: its pedals (0: an empty place), 1 if it's the one it came with, its knobs (16, signed, four a pedal in the
+ * order they play), its name (16 with its 0). Written whole; kept in flash at COMMIT. All of it right, or none taken */
+#define LK_SHELF_1 34u
+#define LK_SHELF_LEN (4u + EN_NPRE * LK_SHELF_1)
+#else
+#define LK_A_LAST LK_A_PACK
+#define LK_PINGS(v) ((v) ? 1 : 0)
+#endif
 enum { LKF_PLAYING = 1, LKF_FROZEN = 2, LKF_DIRTY = 4, LKF_PERF = 8, LKF_SAVING = 16 };
 
 /* the knobs that aren't settings, sent as settings are (K_CPU is in STATE; K_NONE is nothing) */
@@ -227,7 +239,7 @@ static int link_project_install(project_t *in, int pats)
     pars_clamp(in->par);
     for (i = 0; i < NPIECES; i++) {
         pars_clamp(in->slot[i].par);
-        in->slot[i].pings_ok = in->slot[i].pings_ok ? 1 : 0;
+        in->slot[i].pings_ok = LK_PINGS(in->slot[i].pings_ok);
         in->slot[i].screen = (uint8_t)(in->slot[i].screen % 3u);
     }
     if (in->leds > 2u)
@@ -273,7 +285,7 @@ static int link_slot_install(int i, slot_t *in)  /* a piece's slot, from a file 
     if (!pool_ok(in->pool))
         return -1;
     keep();
-    in->pings_ok = in->pings_ok ? 1 : 0;
+    in->pings_ok = LK_PINGS(in->pings_ok);
     in->screen = (uint8_t)(in->screen % 3u);
     proj.slot[i] = *in;
     if (i == proj.piece)
@@ -366,10 +378,75 @@ static void lk_hello(void)
         f[n++] = (uint8_t)lk_len(t);
         for (i = 0; t[i]; i++)
             f[n++] = (uint8_t)t[i] & 0x7Fu;
+#ifdef AISLING_FX
+        f[n++] = 1;                              /* (FX-1 2.0) what else it has: 1 a shelf */
+#endif
     }
     lk_send(f, n);
 }
 
+#ifdef AISLING_FX
+static uint32_t lk_shelf_get(uint8_t *b)
+{
+    int i;
+    memset(b, 0, LK_SHELF_LEN);
+    b[0] = 1, b[1] = (uint8_t)(project_shelf() >> 1), b[2] = EN_NPED - 1, b[3] = EN_NPRE;
+    for (i = 0; i < EN_NPRE; i++) {
+        uint8_t *q = b + 4 + (uint32_t)i * LK_SHELF_1;
+        int8_t k[4][4] = {{0}};
+        q[0] = (uint8_t)(pre_get(i, k) >> 1);
+        q[1] = q[0] && !project_pre_get(i, k);
+        memcpy(q + 2, k, 16);
+        if (q[0] && !q[1])
+            project_pre_name(i, (char *)q + 18);
+    }
+    return LK_SHELF_LEN;
+}
+static int lk_shelf_put(const uint8_t *b)        /* 0: taken, and saved */
+{
+    int i, j, m, p;
+    if (b[0] != 1 || !b[1] || b[1] >> (EN_NPED - 1) || b[2] != EN_NPED - 1 || b[3] != EN_NPRE)
+        return 1;
+    for (i = 0; i < EN_NPRE; i++) {
+        const uint8_t *q = b + 4 + (uint32_t)i * LK_SHELF_1;
+        const uint32_t on = (uint32_t)q[0] << 1;
+        uint32_t kinds = 0;
+        if (q[0] >> (EN_NPED - 1) || q[1] > 1u || q[18 + EN_PRE_NAME - 1])
+            return 1;
+        for (p = 1; p < EN_NPED; p++)
+            if (on >> p & 1u) {
+                if (kinds >> en_ped_slot(p) & 1u)
+                    return 1;
+                kinds |= 1u << en_ped_slot(p);
+            }
+        for (j = 0; (p = ped_order_of(on, j)) != 0; j++)
+            for (m = 0; m < 4; m++)
+                if ((int8_t)q[2 + 4 * j + m] < EN_PED_LO(p, m) || (int8_t)q[2 + 4 * j + m] > EN_PED_HI(p, m))
+                    return 1;
+        for (j = 0; j < EN_PRE_NAME; j++)
+            if (q[18 + j] && (q[18 + j] < 32u || q[18 + j] > 126u))
+                return 1;
+    }
+    for (i = 0; i < EN_NPRE; i++) {
+        const uint8_t *q = b + 4 + (uint32_t)i * LK_SHELF_1;
+        int8_t k[4][4];
+        memcpy(k, q + 2, 16);
+        if (!q[0])
+            project_pre_remove(i);
+        else if (q[1])                           /* (the one it came with: its own, whatever was sent) */
+            project_pre_set(i, 0, 0);
+        else {
+            project_pre_set(i, (uint32_t)q[0] << 1, k);
+            project_pre_name_set(i, (const char *)q + 18);
+        }
+    }
+    ped_pre = -1;
+    shelf_put((uint32_t)b[1] << 1);
+    memset(ui.sig, 0, sizeof ui.sig);
+    do_save();
+    return ui.dirty != 0;
+}
+#endif
 static uint32_t lk_open(int area)                /* the bytes into lk_x; how many, or 0 */
 {
     if (area == LK_A_PACK) {
@@ -378,6 +455,10 @@ static uint32_t lk_open(int area)                /* the bytes into lk_x; how man
         memcpy(lk_x.b, pk, (unsigned)pn);
         return (uint32_t)pn;
     }
+#ifdef AISLING_FX
+    if (area == LK_A_SHELF)
+        return lk_shelf_get(lk_x.b);
+#endif
     if (area == LK_A_FLASH) {
         const int got = plat_store_load(proj_obj(), &lk_x, sizeof(project_t));
         return got == (int)sizeof(project_t) ? (uint32_t)got : 0u;
@@ -423,6 +504,10 @@ static int lk_commit(const uint8_t *a)
         memset(ui.sig, 0, sizeof ui.sig);
         return LK_OK;
     }
+#ifdef AISLING_FX
+    if (area == LK_A_SHELF)
+        return lk_shelf_put(lk_x.b) ? LK_REFUSED : LK_OK;
+#endif
     if (area == LK_A_PROJ)
         return link_project_install(&lk_x.p, 1) ? LK_REFUSED : LK_OK;
     if (area == LK_A_FLASH) {                    /* a backup back, exactly: not the piece as it plays since */
@@ -555,11 +640,15 @@ static int lk_do(int cmd, const uint8_t *a, uint32_t n)
         break;
     }
     case LK_BEGIN:
-        if (a[0] > LK_A_PACK)
+        if (a[0] > LK_A_LAST)
             return LK_BAD;
         lk.mode = 'w', lk.area = a[0];
         lk.len = (uint16_t)(a[0] == LK_A_PACK ? PK_MAX : a[0] >= LK_A_SLOT && a[0] < LK_A_FLASH ? sizeof(slot_t)
                                                                                                    : sizeof(project_t));
+#ifdef AISLING_FX
+        if (a[0] == LK_A_SHELF)
+            lk.len = LK_SHELF_LEN;
+#endif
         memset(lk_x.b, 0, sizeof lk_x.b);
         break;
     case LK_WRITE: {

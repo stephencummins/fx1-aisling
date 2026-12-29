@@ -891,6 +891,12 @@ static int expect(const char *what, const char *val)
         got = (int)lc.states;
     else if (!strcmp(what, "linkacks"))
         got = (int)lc.acks;
+#ifdef AISLING_FX
+    else if (!strcmp(what, "shelf"))             /* (FX-1 2.0) the pedals on the shelf, bit p - 1 */
+        got = (int)(project_shelf() >> 1);
+    else if (!strncmp(what, "preset", 6))        /* preset 1..6's pedals, bit p - 1; 0: an empty place */
+        got = (int)(pre_on(atoi(what + 6) - 1) >> 1);
+#endif
     else if (!strcmp(what, "linkack"))            /* the last ACK's status (0 ok, 1 bad, 2 refused, 3 sum, 4 busy, 5 none) */
         got = lc.ack_status;
     else if (!strcmp(what, "linkackseq"))

@@ -1,0 +1,137 @@
+# (AISLING FX-1 2.0) the shelf: pedals taken off it and put back, presets put on it by name, on the unit and over USB
+wait 600
+expect shelf 255
+expect preset1 21
+# over USB: as it comes
+link hello
+wait 100
+linkread 11
+expect linkack 0
+expect lread 208
+linkkeep
+# Snailmale and Pan off; preset 2 empty; preset 3 a named one: Undertoad alone
+linkpoke 1 125
+linkpoke 38 0
+linkpoke 72 1
+linkpoke 73 0
+linkpoke 74 50
+linkpoke 75 60
+linkpoke 76 0
+linkpoke 77 100
+linkpoke 90 67
+linkpoke 91 97
+linkpoke 92 118
+linkpoke 93 101
+linkwrite 11
+expect linkack 0
+expect shelf 125
+expect preset1 21
+expect preset2 0
+expect preset3 1
+expect dirty 0
+linkread 11
+expect lread 208
+# PRESETS goes past Snailmale: Undertoad, then Man-Moth
+tapkey w0
+wait 200
+expect pedal 1
+spin PRESET 3
+wait 300
+expect pedal 3
+spin PRESET -3
+wait 300
+expect pedal 1
+spin PRESET -3
+wait 300
+expect pedal 7
+# its key does nothing
+tapkey w1
+wait 200
+expect pedal 7
+# an empty preset does nothing; the named one plays
+tapkey w9
+wait 200
+expect chain 64
+tapkey w10
+wait 200
+expect chain 1
+expect ped0 50
+tap GLO
+wait 200
+tap GLO
+wait 1800
+shot shelf-list.png
+# a restart keeps it all
+reboot
+wait 600
+expect shelf 125
+expect preset2 0
+expect preset3 1
+# a preset still plays a pedal that's off the shelf (6: none here; 4: Snailmale and Undertoad)
+tapkey w11
+wait 200
+expect chain 3
+# bad ones refused, nothing changed: a wrong sum; no pedals; a knob out of range; two of a kind; a name without its end
+link hello
+wait 100
+linkread 11
+linkkeep
+linkwrite 11 sumbad
+expect linkack 3
+linkpoke 1 0
+linkwrite 11
+expect linkack 2
+linkpoke 1 255
+linkpoke 6 127
+linkwrite 11
+expect linkack 2
+linkpoke 6 0
+linkpoke 4 255
+linkwrite 11
+expect linkack 2
+linkpoke 4 21
+linkpoke 37 65
+linkwrite 11
+expect linkack 2
+expect shelf 125
+expect preset1 21
+# on the unit: the list, Pan's key held: back on; held again: off
+link bye
+tap GLO
+wait 200
+tap GLO
+wait 300
+key w7 down
+wait 2300
+key w7 up
+wait 300
+expect shelf 253
+expect pedal 8
+expect dirty 0
+key w7 down
+wait 2300
+key w7 up
+wait 300
+expect shelf 125
+expect pedal 1
+# with another key it's a chain, not this
+key w0 down
+wait 100
+key w3 down
+wait 2300
+key w3 up
+key w0 up
+wait 200
+expect shelf 125
+expect chain 9
+# a preset as it came, held four seconds: off the shelf; again: back
+key w13 down
+wait 4400
+key w13 up
+wait 300
+expect preset6 0
+key w13 down
+wait 4400
+key w13 up
+wait 300
+expect preset6 25

@@ -279,14 +279,14 @@ static uint8_t fx_card_wait;
 static uint32_t fx_card_t;
 /* a pedal's knobs in place of HOME's while it is in use */
 #define NPED EN_NPED
-static const char *const PED_NAME[NPED] = {"FX-1", "Undertoad", "Snailmale", "Man-Moth", "Pygmalion", "Newtral", "L-ion", "Mogpie", "Satyr"};
+static const char *const PED_NAME[NPED] = {"FX-1", "Undertoad", "Snailmale", "Man-Moth", "Pygmalion", "Newtral", "L-ion", "Mogpie", "Pan"};
 static const char *const MOTH_TYPE[EN_MOTHS] = {"Chorus", "Flange", "Phase", "Trem", "Vibrato", "Warble", "Lo-fi"};
 static const char *const LION_VOICE[EN_LIONS] = {"Organ", "Neon", "Robot", "Choir"};
 static const char *const MOG_TRICK[EN_MOGS] = {"Back", "Stutter", "Chirp", "All"};
 static const char *const PED_LABEL[NPED][4] = {{0}, {"Sink", "Decay", "Wah", "Dry"}, {"Hold", "Fade", "Tone", "Dry"},
                                                  {"Type", "Speed", "Depth", "Dry"}, {"Drive", "Fuzz", "Tone", "Dry"},
                                                  {"Time", "Repeats", "Wear", "Dry"}, {"Voice", "Glow", "Tail", "Dry"},
-                                                 {"Trick", "Size", "Chance", "Dry"}, {"Buzz", "Ring", "Drone", "Dry"}};
+                                                 {"Trick", "Size", "Chance", "Dry"}, {"Breath", "Swell", "Circle", "Dry"}};
 static const char *const PED_HELP[NPED][4] = {{0},
     {"How far the tail sinks: 100, an octave", "How long the tail rings",
      "Left rocks slowly, right by the pluck", "The sound itself; 0 is all wet"},
@@ -297,7 +297,7 @@ static const char *const PED_HELP[NPED][4] = {{0},
     {"How far apart the repeats are", "How many; 100, for ever", "Worn tape: dull and wobbly", "The sound itself; 0, echo only"},
     {"Four synths, played by your strings", "Left dim, right bright", "How long a note rings on", "The sound itself; 0, synth only"},
     {"How he throws your notes back", "How big a bit he takes", "How often he takes one", "The sound itself; 0, his bits only"},
-    {"How much the bridge buzzes", "How long the other strings ring", "Low strings, plucked as you pluck", "The sound itself; 0, all sitar"}};
+    {"Left a clear whistle, right all air", "Left a short puff, right a long pad", "Round your head; right, faster", "The sound itself; 0, pipes only"}};
 /* its own colours, by night and by day alike: soft ones on a light panel, 0xRRGGBB, shaded and dithered to the screen's
  * 565 so a gradient has no bands */
 static const struct {
@@ -919,7 +919,14 @@ static void knob_set(int k, int v)
         return;
     } else if (k == K_JRP) {
 #ifdef AISLING_FX
-        ped_pick(v + 1);
+        {                                        /* (past those off the shelf, the way it turns; none that way: it stays) */
+            const uint32_t on = project_shelf();
+            const int d = v + 1 < en_pedal ? -1 : 1;
+            for (v++; v >= 1 && v < NPED && !(on >> v & 1u); v += d)
+                ;
+            if (v >= 1 && v < NPED)
+                ped_pick(v);
+        }
 #else
         ui.jr_cur = (uint8_t)v;
 #endif
@@ -1102,6 +1109,7 @@ static void mac_home(void)                       /* (the user, 2026-10-28) a pie
     }
 }
 
+static const uint8_t STEP_KEY[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};   /* the white keys */
 #ifdef AISLING_FX
 static void ped_pick(int p)                      /* a pedal, by PRESETS or by its key */
 {
@@ -1118,14 +1126,204 @@ static void ped_show(int p)                      /* one of those on: its face an
     ui.dirty = 1;
     say_as("PEDAL", PED_NAME[p], 0);
 }
-static int ped_order(int i)                      /* the i-th pedal on, in the order they play; 0: no more */
+static int ped_order_of(uint32_t on, int i)      /* the i-th pedal of a chain, in the order they play; 0: no more */
 {
     int s, p;
     for (s = 0; s < 4; s++)
         for (p = 1; p < EN_NPED; p++)
-            if ((en_chain >> p & 1u) && en_ped_slot(p) == s && !i--)
+            if ((on >> p & 1u) && en_ped_slot(p) == s && !i--)
                 return p;
     return 0;
+}
+static int ped_order(int i) { return ped_order_of(en_chain, i); }
+/* presets, on the white keys 9 to 14: a chain and its knobs, named after its pedals (Pyg-newt-toad), each part in its
+ * pedal's colours. Tapped: played. Held a second: what plays now kept there, and saved; held on, the one it came with
+ * again. A kept one is in its own slot's pattern bytes (project.c), past the pedals' */
+#define NPRE EN_NPRE
+static const char *const PED_NICK[NPED] = {"", "toad", "snail", "moth", "pyg", "newt", "lion", "mog", "pan"};
+static const struct {
+    uint16_t on;
+    int8_t k[4][4];                              /* (in the order they play) */
+} PRE_DEF[NPRE] = {
+    {1u << EN_MOTH | 1u << EN_NEWT | 1u << 1, {{0, 35, 55, 85}, {60, 45, 20, 100}, {30, 80, 0, 100}}},
+    {1u << EN_SAT | 1u << 1, {{25, 60, 35, 55}, {45, 85, 0, 85}}},
+    {1u << EN_LION | 1u << 1, {{3, 45, 70, 55}, {60, 88, 0, 85}}},
+    {1u << 2 | 1u << 1, {{75, 90, -20, 100}, {40, 85, 0, 100}}},
+    {1u << EN_MOG | 1u << 2 | 1u << 1, {{3, 45, 55, 75}, {60, 80, 10, 90}, {50, 75, 0, 90}}},
+    {1u << EN_PYG | 1u << EN_NEWT | 1u << 1, {{35, 30, -15, 30}, {50, 35, 30, 70}, {45, 70, 0, 70}}},
+};
+static int ped_pre = -1;                         /* the one tapped last, while its pedals are the ones on */
+static uint32_t pre_get(int i, int8_t k[4][4])
+{
+    const uint32_t on = project_pre_get(i, k);
+    if (on)
+        return on;
+    if (project_pre_gone(i))
+        return 0;
+    memcpy(k, PRE_DEF[i].k, sizeof PRE_DEF[i].k);
+    return PRE_DEF[i].on;
+}
+static uint32_t pre_on(int i)
+{
+    int8_t k[4][4];
+    return pre_get(i, k);
+}
+static void pre_name(uint32_t on, char *t)       /* (23 letters at most) */
+{
+    int i, p;
+    char *q = t;
+    for (i = 0; (p = ped_order_of(on, i)) != 0; i++) {
+        const char *s = PED_NICK[p];
+        if (i)
+            *q++ = '-';
+        while (*s)
+            *q++ = *s++;
+    }
+    *q = 0;
+    if (t[0])
+        t[0] = (char)(t[0] - 32);
+}
+static void pre_load(int i)
+{
+    int8_t k[4][4];
+    char t[24];
+    int j, m, p;
+    const uint32_t on = pre_get(i, k);
+    if (!on) {
+        card_show("EMPTY", "hold: kept here", K_DIM, 0);
+        return;
+    }
+    for (j = 0; (p = ped_order_of(on, j)) != 0; j++)
+        for (m = 0; m < 4; m++) {
+            const int lo = EN_PED_LO(p, m), hi = EN_PED_HI(p, m);
+            en_ped_k[p][m] = k[j][m] < lo ? lo : k[j][m] > hi ? hi : k[j][m];
+        }
+    en_chain = (uint16_t)on;
+    en_pedal = ped_order(0);
+    ped_pre = i;
+    project_pedal();
+    ui.dirty = 1;
+    project_pre_name(i, t);
+    if (t[0]) {                                  /* (one with a name of its own: told) */
+        say("PRESET", t);
+        return;
+    }
+    pre_name(on, t);
+    say("PRESET", t);
+    ui.msg_until = 0;                            /* (seen: its name is the header's tag, in colours, at once) */
+}
+static void pre_keep(int i)
+{
+    int8_t k[4][4] = {{0}};
+    char t[24];
+    int j, m, p;
+    for (j = 0; (p = ped_order(j)) != 0; j++)
+        for (m = 0; m < 4; m++)
+            k[j][m] = (int8_t)en_ped_k[p][m];
+    project_pedal();
+    project_pre_set(i, en_chain, k);
+    ped_pre = i;
+    ui.dirty = 1;
+    do_save();
+    pre_name(en_chain, t);
+    if (!ui.dirty)
+        card_show("PRESET SAVED", t, K_ACC, 0);
+}
+static void pre_poll(uint32_t keys)              /* its keys, looked at every time round: a tap acts as it is let go */
+{
+    static int at = -1, did, own;
+    static uint32_t t0;
+    int8_t k[4][4];
+    int i;
+    if (at < 0) {
+        static uint32_t was;
+        const uint32_t come = keys & ~was;
+        was = keys;
+        for (i = 0; i < NPRE && at < 0; i++)
+            if (come >> STEP_KEY[NPED - 1 + i] & 1u)
+                at = i, did = 0, t0 = plat_ms(), own = !project_pre_gone(i) && !project_pre_get(i, k);
+        return;
+    }
+    if (!(keys >> STEP_KEY[NPED - 1 + at] & 1u)) {
+        if (!did)
+            pre_load(at);
+        at = -1;
+    } else if (!did && plat_ms() - t0 >= 1000u) {
+        did = 1;
+        pre_keep(at);
+    } else if (did == 1 && plat_ms() - t0 >= 4000u) {
+        did = 2;
+        if (own) {                               /* (it was that already: off the shelf; held again, back) */
+            project_pre_remove(at);
+            ped_pre = -1;
+            ui.dirty = 1;
+        } else {
+            project_pre_set(at, 0, 0);
+            pre_load(at);
+        }
+        do_save();
+        if (!ui.dirty)
+            card_show(own ? "TAKEN OFF" : "AS IT CAME", own ? "hold again: back" : "the preset's own chain", K_FROST, 1);
+    }
+}
+/* the shelf: the pedals to hand. One taken off it keeps its knobs, and its key does nothing; a preset that uses it still
+ * plays it. The last one stays */
+static void shelf_put(uint32_t on)
+{
+    int p;
+    if (!on)
+        return;
+    project_shelf_set(on);
+    en_chain &= (uint16_t)on;
+    if (!en_chain) {
+        for (p = 1; !(on >> p & 1u); p++)
+            ;
+        en_chain = (uint16_t)(1u << p);
+    }
+    if (!(en_chain >> en_pedal & 1u))
+        en_pedal = ped_order(0);
+    project_pedal();
+    ui.dirty = 1;
+}
+static void shelf_poll(uint32_t keys)            /* the pedals' list: a pedal's key held alone two seconds: off the shelf,
+                                                  * or back on it. (Another key with it: a chain, not this) */
+{
+    static uint32_t was, t0;
+    static int at;
+    int p;
+    if (ui.view != V_SET || !keys || (keys & (keys - 1u)))
+        at = 0;
+    else if (keys != was) {
+        for (at = 0, p = 1; p < NPED && !was; p++)
+            if (keys == 1u << STEP_KEY[p - 1])
+                at = p, t0 = plat_ms();
+    } else if (at && plat_ms() - t0 >= 2000u) {
+        const uint32_t s = project_shelf(), on = s ^ 1u << at;
+        if (!on)
+            card_show("THE LAST ONE", "it stays", K_FROST, 1);
+        else {
+            shelf_put(on);
+            if (on >> at & 1u)
+                ped_pick(at);
+            do_save();
+            if (!ui.dirty)
+                card_show(on >> at & 1u ? "BACK ON" : "TAKEN OFF", PED_NAME[at], K_ACC, 0);
+        }
+        at = 0;
+    }
+    was = keys;
+}
+static int shelf_step(int p, int n)              /* n pedals on from p, round the shelf */
+{
+    const uint32_t on = project_shelf();
+    const int d = n < 0 ? -1 : 1;
+    int left = NPED * NPED;                      /* (never round for ever) */
+    for (n *= d; n > 0 && left; left--) {
+        p = (p - 1 + d + NPED - 1) % (NPED - 1) + 1;
+        if (on >> p & 1u)
+            n--;
+    }
+    return p;
 }
 static void ped_add(int p)                       /* a pedal's key with another's held: into the chain, or out of it. One of
                                                   * a kind at a time: it takes its kind's place */
@@ -1153,8 +1351,8 @@ static void ped_add(int p)                       /* a pedal's key with another's
     ui.dirty = 1;
     say("+", PED_NAME[p]);
 }
-#define PED_CLICKS 4                             /* (his word, 28 Dec: a pedal a click was too touchy) */
-static void ped_turn(int32_t e)                  /* PRESETS: four clicks a pedal; a stray click is forgotten after a pause,
+#define PED_CLICKS 3                             /* (his word, 28 Dec: a pedal a click was too touchy; 29 Dec: three, not four) */
+static void ped_turn(int32_t e)                  /* PRESETS: three clicks a pedal; a stray click is forgotten after a pause,
                                                   * or when the knob turns back */
 {
     static int32_t acc;
@@ -1171,7 +1369,7 @@ static void ped_turn(int32_t e)                  /* PRESETS: four clicks a pedal
             k = ped_order(m) == en_pedal ? m : k, m++;
         ped_show(ped_order((int)(((k + n % m) + m) % m)));
     } else if (n)
-        ped_pick((int)(((en_pedal - 1 + n % (NPED - 1)) + NPED - 1) % (NPED - 1)) + 1);
+        ped_pick(shelf_step(en_pedal, (int)(n % 840)));   /* (840: a whole number of rounds of up to eight) */
 }
 #endif
 static void set_piece(int i)                    /* the piece playing kept as it is; piece i as it was left */
@@ -1519,12 +1717,15 @@ static void edit_released(uint32_t held)
  * its sixteen steps (a key, a step: on or off), a black key held with a white one: that step accented; KNOB 2
  * the accents' strength, KNOB 3 the lane's chance, KNOB 4 Play: Auto (generated, as ever) or Pattern. The first
  * edit takes the pattern over from what Auto plays. The arrangement still takes lanes out (a Break, a fill) */
-static const uint8_t STEP_KEY[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 21, 23, 24, 26};   /* the white keys */
 #ifdef AISLING_FX
 static void ped_key(int p, uint32_t others)      /* a pedal's white key: that pedal alone; one of a chain's, shown;
                                                   * with another's held, in or out */
 {
     int q;
+    if (!((project_shelf() | en_chain) >> p & 1u)) {
+        say(PED_NAME[p], "NOT ON THE SHELF");
+        return;
+    }
     for (q = 1; q < EN_NPED; q++)
         if (q != p && (others >> STEP_KEY[q - 1] & 1u)) {
             ped_add(p);
@@ -2077,7 +2278,7 @@ static void midi_in(void)
             cc_in((int)n, (int)v);               /* (1.2) */
 #ifdef AISLING_FX
         else if ((st & 0xF0u) == 0xC0u) {        /* (FX-1: program change 0, 1 ..: a pedal) */
-            if (n < NPED - 1u && (int)n + 1 != en_pedal)
+            if (n < NPED - 1u && (int)n + 1 != en_pedal && (project_shelf() >> (n + 1u) & 1u))
                 ped_pick((int)n + 1);
             ui.act_t = plat_ms();
         }
@@ -2667,6 +2868,10 @@ static void input(void)
         }                                        /* (elsewhere: nothing; the scope and the spectrum are gone) */
         ui.turn_t = plat_ms();
     }
+#ifdef AISLING_FX
+    pre_poll(keys);
+    shelf_poll(keys);
+#endif
     if ((e = plat_enc(EN_PRESET)) != 0) {
 #ifdef AISLING_FX                                /* (FX-1: the pedals, round and round) */
         ped_turn(e);
@@ -2739,6 +2944,38 @@ static void cv_round(int32_t x, int32_t y, int32_t w, int32_t h, int32_t r, uint
         cv_rect(x + d, y + h - 1 - j, w - 2 * d, 1, c);
     }
 }
+#ifdef AISLING_FX
+static void ped_tag(int32_t x, int32_t y, int32_t h, int32_t to, uint32_t on, int shown)   /* a chain's joined name, each
+                                                  * part on its pedal's colour; the largest letters that end by `to` */
+{
+    static const felucca_font_t *const F[3] = {&FONT_B, &FONT_S, &FONT_XS};
+    static const int8_t UP[3] = {2, 2, 4};
+    int f, i, j, p, pad = h > 16 ? 5 : 3;
+    int32_t w[4] = {0}, all;
+    char s[4][8];
+    for (f = h > 16 ? 0 : 2;; f++) {
+        for (all = 0, i = 0; i < 4 && (p = ped_order_of(on, i)) != 0; i++) {
+            for (j = 0; PED_NICK[p][j]; j++)
+                s[i][j] = PED_NICK[p][j];
+            s[i][j] = 0;
+            if (!i)
+                s[i][0] = (char)(s[i][0] - 32);
+            all += w[i] = text_w(F[f], s[i]) + 2 * pad + 1;
+        }
+        if (x + all <= to || f == 2)
+            break;
+    }
+    for (i = 0; i < 4 && (p = ped_order_of(on, i)) != 0; i++) {
+        if (p == shown)
+            cv_round(x - 2, y - 2, w[i] + 3, h + 4, 6, K_TEXT);
+        else if (p == EN_MOTH || p == EN_LION)   /* (the dark ones: an edge) */
+            cv_round(x - 1, y - 1, w[i] + 1, h + 2, 5, K_DIM);
+        cv_round(x, y, w[i] - 1, h, 4, ped_rgb(PED_SKIN[p].bot));
+        cv_text(x + pad, y + (h > 16 ? UP[f] : 1), F[f], s[i], PED_SKIN[p].ink);
+        x += w[i];
+    }
+}
+#endif
 
 /* a filled circle of radius r (0..6) centred on (cx, cy): HW[r][d] is the half width d rows from the middle */
 static void cv_disc(int32_t cx, int32_t cy, int32_t r, uint16_t c)
@@ -3097,24 +3334,6 @@ static void draw_header(void)
             cv_text(x, 8, &FONT_XS, c, K_DIM);   /* (the leftmost on the right: its changing width moves nothing) */
         } else {                                 /* elsewhere: the tempo and the beat light */
 #ifdef AISLING_FX                                /* (FX-1: no piece plays, so no tempo and no beat: the stream's rate) */
-        if (ped_order(1)) {                      /* (a chain: its pedals in the order they play, each its colour and its
-                                                  * key's number, the one shown ringed) */
-            int k = 3;
-            for (; k >= 0; k--) {
-                const int p = ped_order(k);
-                const char d[2] = {(char)('0' + p), 0};
-                if (!p)
-                    continue;
-                x -= 15;
-                if (p == en_pedal)
-                    cv_round(x - 1, 5, 15, 18, 5, K_TEXT);
-                if (p != en_pedal && (p == EN_MOTH || p == EN_LION))   /* (the dark ones: an edge) */
-                    cv_round(x, 6, 13, 16, 4, K_DIM);
-                cv_round(x + 1, 7, 11, 14, 3, ped_rgb(PED_SKIN[p].bot));
-                cv_text(x + 7 - text_w(&FONT_XS, d) / 2, 9, &FONT_XS, d, PED_SKIN[p].ink);
-                x -= 1;
-            }
-        }
 #else
         x -= text_w(&FONT_S, t);
         cv_text(x, 6, &FONT_S, t, en_playing ? K_TEXT : K_DIM);
@@ -3130,7 +3349,9 @@ static void draw_header(void)
 #endif
         }
 #ifdef AISLING_FX                                /* (FX-1: its own name in the tag; no piece, no key) */
-        {
+        if (ped_order(1))                        /* (a chain: its joined name, each part its pedal's, the shown one ringed) */
+            ped_tag(4, 4, 20, x - 8, en_chain, en_pedal);
+        else {
             const char *nm = en_pedal ? PED_NAME[en_pedal] : "AISLING FX-1";
             w = text_w(&FONT_B, nm) + 12;
             cv_round(4, 4, w, 20, 6, en_pedal ? ped_rgb(PED_S.bot) : K_TEXT);   /* (a pedal: its panel's colours) */
@@ -4361,27 +4582,54 @@ static void draw_slots(void)
     }
 }
 #ifdef AISLING_FX
-/* the pedals, one under another (two across past four), each in its panel's colours; the one in use lit and ringed */
+/* the pedals, two across, each in its panel's colours, the one in use lit and ringed; under them the presets, by their keys */
+static void pre_label(int32_t x, int32_t y, int32_t to, uint32_t on, const char *nm)
+{
+    char t[EN_PRE_NAME];
+    int n, p = ped_order_of(on, 0);
+    for (n = 0; nm[n]; n++)
+        t[n] = nm[n];
+    t[n] = 0;
+    while (n > 1 && x + text_w(&FONT_XS, t) + 6 > to)   /* (too wide: its end cut) */
+        t[--n] = 0;
+    if (p == EN_MOTH || p == EN_LION)
+        cv_round(x - 1, y - 1, text_w(&FONT_XS, t) + 8, 17, 5, K_DIM);
+    cv_round(x, y, text_w(&FONT_XS, t) + 6, 15, 4, ped_rgb(PED_SKIN[p].bot));
+    cv_text(x + 3, y + 1, &FONT_XS, t, PED_SKIN[p].ink);
+}
 static void draw_pedlist(void)
 {
-    const int n = NPED - 1, two = n > 4;
     int i;
-    text_c(120, -1, &FONT_XS, "THE PEDALS: PRESETS, OR THE WHITE KEYS", K_DIM);
-    for (i = 0; i < n; i++) {
-        const int32_t w = two ? 112 : 228, x = two ? 6 + (i & 1) * 116 : 6, y = 18 + (two ? i >> 1 : i) * 31;
+    for (i = 0; i < NPED - 1; i++) {
+        const int32_t x = 6 + (i & 1) * 116, y = 3 + (i >> 1) * 22, w = 112;
         const int now = i + 1 == en_pedal, lit = now || (en_chain >> (i + 1) & 1u);
         const uint16_t bg = ped_rgb(PED_SKIN[i + 1].bot), ink = PED_SKIN[i + 1].ink;
         const char d[2] = {(char)('1' + i), 0};
         const int dark = i + 1 == EN_MOTH || i + 1 == EN_LION;
+        if (!lit && !(project_shelf() >> (i + 1) & 1u)) {   /* (off the shelf: its place, empty) */
+            cv_text(x + 8, y + 4, &FONT_XS, d, K_DIM);
+            cv_text(x + 22, y + 1, &FONT_S, PED_NAME[i + 1], K_DIM);
+            continue;
+        }
         if (now)
-            cv_round(x - 2, y - 2, w + 4, 31, 7, K_ACC);
+            cv_round(x - 2, y - 2, w + 4, 23, 7, K_ACC);
         else if (lit && dark)                    /* (on, in a chain: an edge, to show on black) */
-            cv_round(x - 1, y - 1, w + 2, 29, 6, K_DIM);
-        cv_round(x, y, w, 27, 5, lit ? bg : K_PANEL);
-        cv_text(x + 8, y + 8, &FONT_XS, d, lit ? ink : K_DIM);
-        cv_text(x + 22, y + 5, two ? &FONT_S : &FONT_B, PED_NAME[i + 1], lit || dark ? ink : bg);
-        if (now && !two)
-            cv_text(x + w - 10 - text_w(&FONT_XS, "ON"), y + 8, &FONT_XS, "ON", ink);
+            cv_round(x - 1, y - 1, w + 2, 21, 6, K_DIM);
+        cv_round(x, y, w, 19, 5, lit ? bg : K_PANEL);
+        cv_text(x + 8, y + 4, &FONT_XS, d, lit ? ink : K_DIM);
+        cv_text(x + 22, y + 1, &FONT_S, PED_NAME[i + 1], lit || dark ? ink : bg);
+    }
+    for (i = 0; i < NPRE; i++) {
+        const int32_t x = 6 + (i & 1) * 116, y = 92 + (i >> 1) * 17;
+        char d[4], nm[EN_PRE_NAME];
+        const uint32_t on = pre_on(i);
+        itoa_u((uint32_t)(NPED + i), d);
+        cv_text(x + 14 - text_w(&FONT_XS, d), y + 2, &FONT_XS, d, on && i == ped_pre && en_chain == on ? K_ACC : K_DIM);
+        project_pre_name(i, nm);
+        if (on && nm[0])                         /* (a name of its own, on its first pedal's colour) */
+            pre_label(x + 18, y, x + 114, on, nm);
+        else if (on)
+            ped_tag(x + 18, y, 15, x + 114, on, 0);
     }
 }
 #else
@@ -4934,7 +5182,9 @@ static void lion_face(float oy, uint32_t trip, int roar);
 static void newt_body(int32_t oy);
 static void pyg_body(int32_t oy, int32_t live);
 static void satyr_body(int32_t oy);
-static uint32_t ped_trip, sat_t;                 /* the pictures' step; and the one both halves of the screen draw Satyr at */
+static int sat_hx;                               /* how far along his pipes Pan's head is, -7 .. 7 */
+static float sat_ang;                            /* .. and how far round the notes are */
+static uint32_t ped_trip, sat_t;                 /* the pictures' step; and the one both halves of the screen draw Pan at */
 static int ped_live;                             /* 0..8: how much the pedal's creature is at it, eased */
 static void draw_ped(uint32_t now)
 {
@@ -4946,7 +5196,11 @@ static void draw_ped(uint32_t now)
     if (ped_bigband(1))
         return;
     h = hash(h, (uint32_t)K_EIRE | (uint32_t)K_TEXT << 16);
-    sat_t = ped_trip;
+    if (sat_t != ped_trip) {                     /* (with the step, so both halves of the screen have him in one place) */
+        const int to = (int)(14.0f * en_ped_at + 0.5f) - 7, d = to - sat_hx;
+        sat_hx += d > 4 ? 4 : d < -4 ? -4 : d;
+        sat_t = ped_trip, sat_ang = en_ped_ang;
+    }
     h = hash(h, en_pedal == EN_PYG ? (uint32_t)ped_live : en_pedal == EN_SAT ? sat_t : 0u);
     h = hash(h, (uint32_t)(int32_t)(fm_clampf(in, 0.0f, 1.0f) * 70.0f) | (uint32_t)(int32_t)(fm_clampf(en_ped_wah, 0.0f, 1.0f) * 70.0f) << 8
                     | (uint32_t)(l >= 0.99f) << 16 | (uint32_t)(now < ui.touch_until ? ui.touched + 1 : 0) << 17);
@@ -4966,7 +5220,7 @@ static void draw_ped(uint32_t now)
         const int hot = now < ui.touch_until && ui.touched == i, ty = i ? 0 : EN_PED_TYPES(en_pedal), c = EN_PED_MID(en_pedal, i), v = en_ped[i];
         char t[16];
         caps(t, PED_LABEL[en_pedal][i], sizeof t);
-        text_c(cx, 5, &FONT_B, t, hot ? PED_HOT : PED_INK);
+        text_c(cx, 5, &FONT_S, t, hot ? PED_HOT : PED_INK);   /* (the narrow hand: BREATH, SWELL, CIRCLE all fit over their dials) */
         ped_dial(cx, 49, ty ? (float)v / (float)(ty - 1) : c ? (float)(v + 50) * 0.01f : (float)v * 0.01f, c, hot, ty ? ty - 1 : 0,
                  en_pedal == EN_MOTH && (i == 1 || i == 2));
         if (c && !v && en_pedal == 1)
@@ -4975,7 +5229,7 @@ static void draw_ped(uint32_t now)
             itoa_u((uint32_t)(v < 0 ? -v : v), t);
         if (ty) {
             caps(t, (en_pedal == EN_MOTH ? MOTH_TYPE : en_pedal == EN_LION ? LION_VOICE : MOG_TRICK)[v < ty ? v : 0], sizeof t);
-            text_c(cx, 80, &FONT_B, t, hot ? PED_HOT : PED_INK);
+            text_c(cx, 80, &FONT_S, t, hot ? PED_HOT : PED_INK);   /* (.. and VIBRATO clear of the next number) */
         } else
             text_c(cx, 76, &FONT_C, t, hot ? PED_HOT : PED_INK);
         if (c && v)                              /* (which way the wah goes, in a word: no minus sign to miss) */
@@ -4995,7 +5249,7 @@ static void draw_ped(uint32_t now)
     else if (en_pedal == EN_MOG)
         ped_meter(122, "SWAG", en_ped_wah, PED_S.in2);
     else if (en_pedal == EN_SAT)
-        ped_meter(122, "RING", en_ped_wah, PED_S.in2);
+        ped_meter(122, "WIND", en_ped_wah, PED_S.in2);
     else
         ped_meter(122, "HOLD", en_ped_wah, PED_S.in2);
     if (en_pedal == EN_PYG)
@@ -5798,195 +6052,117 @@ static void ped_mog(uint32_t trip)
     cv_text(10, 12, &FONT_UM, "MOGPIE", PED_INK);
     cv_text(11, 12, &FONT_UM, "MOGPIE", PED_INK);
 }
-static const uint16_t SAT_COL[64] = {RGB(0, 0, 0), RGB(240, 224, 192), RGB(66, 24, 34), RGB(157, 120, 100), RGB(235, 173, 132), RGB(123, 73, 49), RGB(211, 152, 45), RGB(202, 152, 97), RGB(218, 194, 166), RGB(158, 108, 45), RGB(123, 92, 67), RGB(191, 162, 141), RGB(85, 40, 36), RGB(170, 130, 80), RGB(103, 58, 41), RGB(247, 246, 246), RGB(0, 0, 0), RGB(242, 224, 188), RGB(96, 52, 39), RGB(221, 161, 45), RGB(232, 175, 132), RGB(171, 129, 89), RGB(123, 74, 46), RGB(248, 205, 114), RGB(208, 155, 98), RGB(188, 130, 44), RGB(199, 164, 138), RGB(218, 188, 162), RGB(69, 26, 34), RGB(174, 85, 51), RGB(131, 96, 77), RGB(153, 103, 46), RGB(0, 0, 0), RGB(121, 71, 47), RGB(233, 175, 135), RGB(67, 25, 34), RGB(213, 149, 39), RGB(164, 29, 86), RGB(152, 113, 89), RGB(250, 211, 140), RGB(234, 159, 60), RGB(200, 149, 103), RGB(146, 96, 50), RGB(242, 194, 106), RGB(110, 28, 54), RGB(192, 125, 46), RGB(97, 52, 38), RGB(248, 226, 175), RGB(0, 0, 0), RGB(124, 73, 50), RGB(231, 176, 132), RGB(210, 150, 37), RGB(63, 21, 33), RGB(164, 29, 85), RGB(249, 205, 108), RGB(150, 111, 89), RGB(235, 160, 59), RGB(197, 145, 103), RGB(110, 28, 54), RGB(186, 126, 50), RGB(82, 38, 35), RGB(154, 100, 43), RGB(234, 202, 161), RGB(102, 56, 39)};
-static const uint8_t SAT_PIC[8007] = {   /* as Stephen drew it: 102 wide, a colour a nibble, 0 clear; 49 rows upright, half nodded, nodded, and the 10 under them */
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 108, 204, 47, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 236, 250, 187, 162, 201, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 105, 153, 150, 0, 0, 0, 0, 0, 98, 155, 177, 17, 187, 172, 96, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 110, 42, 154, 226, 233, 0, 0, 0, 6, 43, 17, 129, 17, 171, 27, 38, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 41, 17, 17, 113, 220, 230, 0, 0, 108, 177, 17, 129, 17, 81, 17, 188, 144, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 98, 184, 17, 24, 177, 17, 172, 96, 0, 154, 17, 17, 181, 194, 81, 17, 21, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 43, 23, 129, 24, 177, 17, 26, 224, 0, 203, 24, 119, 82, 153, 108, 170, 138, 192, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 145, 17, 216, 187, 136, 129, 17, 201, 6, 33, 123, 139, 195, 0, 15, 251, 17, 195, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 98, 129, 17, 213, 236, 171, 183, 120, 220, 9, 225, 17, 30, 240, 0, 3, 193, 17, 195, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 158, 17, 27, 198, 6, 82, 129, 17, 18, 149, 235, 177, 130, 51, 47, 0, 203, 17, 195, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 154, 125, 122, 96, 0, 9, 225, 27, 226, 44, 204, 194, 204, 15, 44, 255, 203, 26, 192, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 158, 17, 130, 0, 9, 96, 201, 204, 229, 85, 85, 85, 226, 99, 202, 204, 161, 30, 96, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 98, 17, 18, 96, 82, 224, 82, 229, 94, 204, 206, 94, 204, 207, 42, 187, 17, 252, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 12, 177, 30, 89, 45, 230, 37, 238, 236, 215, 220, 34, 44, 204, 156, 171, 162, 35, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 161, 24, 162, 221, 94, 204, 92, 39, 68, 76, 41, 68, 44, 242, 204, 47, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 57, 48, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 205, 17, 24, 30, 146, 41, 221, 215, 68, 77, 221, 68, 92, 47, 95, 44, 240, 0, 0, 0, 0, 0, 0, 0, 3, 0, 37, 35, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 108, 203, 187, 146, 146, 201, 194, 34, 84, 122, 188, 231, 82, 68, 68, 72, 198, 0, 0, 0, 0, 0, 0, 0, 38, 35, 103, 249, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 158, 194, 34, 194, 36, 218, 178, 229, 154, 26, 231, 82, 136, 72, 132, 76, 240, 0, 0, 0, 0, 98, 249, 247, 99, 98, 32, 0, 9, 240, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 37, 116, 68, 43, 218, 190, 220, 71, 157, 68, 246, 68, 68, 72, 44, 144, 0, 0, 246, 153, 247, 99, 47, 32, 15, 32, 3, 108, 201, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 98, 148, 71, 119, 233, 75, 212, 124, 221, 68, 68, 44, 102, 102, 204, 243, 0, 153, 57, 103, 35, 104, 32, 54, 32, 3, 195, 252, 45, 38, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 229, 71, 68, 68, 220, 68, 68, 213, 85, 238, 212, 207, 246, 255, 144, 0, 9, 101, 41, 247, 32, 146, 96, 9, 195, 57, 204, 198, 221, 108, 48, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 45, 68, 68, 125, 194, 148, 92, 238, 206, 94, 197, 32, 0, 0, 0, 0, 9, 87, 32, 242, 96, 15, 192, 9, 194, 242, 90, 189, 221, 220, 240, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 156, 34, 34, 46, 150, 45, 206, 236, 94, 238, 146, 144, 0, 0, 0, 0, 3, 34, 96, 242, 32, 3, 198, 194, 229, 27, 137, 137, 214, 44, 32, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 102, 102, 0, 0, 146, 220, 148, 71, 226, 201, 0, 0, 0, 0, 0, 0, 6, 98, 38, 44, 46, 234, 168, 138, 116, 186, 92, 204, 105, 48, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 34, 204, 204, 236, 224, 0, 0, 0, 0, 0, 0, 9, 194, 68, 66, 111, 148, 120, 168, 168, 204, 41, 48, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 98, 85, 85, 92, 144, 0, 0, 0, 0, 0, 3, 85, 38, 68, 69, 203, 184, 122, 230, 207, 147, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 197, 85, 92, 96, 0, 0, 0, 0, 133, 102, 102, 246, 68, 68, 37, 94, 82, 105, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 37, 85, 82, 0, 0, 0, 137, 110, 46, 74, 152, 92, 68, 68, 92, 38, 243, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 74, 64, 13, 19, 51, 17, 19, 29, 3, 215, 201, 119, 155, 226, 233, 156, 146, 34, 148, 68, 68, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 129, 62, 26, 51, 169, 147, 225, 225, 166, 119, 113, 146, 226, 157, 41, 39, 241, 18, 145, 68, 216, 139, 204, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 0, 0, 0, 0, 0, 0, 0, 74, 49, 146, 51, 98, 34, 41, 49, 51, 97, 146, 233, 187, 110, 153, 217, 65, 27, 76, 193, 75, 136, 136, 140, 208, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 174, 51, 51, 62, 160, 0, 0, 0, 0, 10, 49, 146, 34, 174, 34, 41, 174, 227, 57, 153, 214, 46, 153, 103, 23, 123, 63, 18, 153, 33, 248, 136, 136, 141, 192, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 163, 49, 221, 221, 218, 51, 160, 0, 0, 13, 62, 146, 34, 34, 35, 170, 106, 150, 110, 50, 41, 210, 153, 124, 113, 31, 65, 212, 34, 34, 47, 216, 136, 136, 139, 64, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 78, 61, 136, 136, 136, 136, 141, 62, 64, 4, 227, 98, 34, 34, 34, 42, 54, 169, 47, 154, 171, 153, 119, 124, 25, 34, 34, 145, 199, 34, 34, 47, 24, 136, 136, 139, 192, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 4, 49, 136, 136, 136, 221, 216, 136, 129, 52, 211, 162, 34, 34, 34, 34, 34, 54, 154, 185, 249, 155, 110, 119, 34, 34, 34, 34, 34, 34, 34, 34, 44, 72, 136, 136, 140, 16, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 67, 24, 136, 141, 238, 170, 30, 168, 136, 19, 57, 34, 34, 34, 34, 34, 41, 234, 41, 45, 102, 22, 106, 201, 34, 34, 34, 34, 34, 34, 34, 34, 156, 252, 56, 136, 28, 48, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 30, 136, 136, 161, 39, 123, 119, 110, 72, 19, 146, 34, 34, 34, 34, 41, 19, 29, 150, 22, 234, 146, 34, 20, 25, 34, 34, 34, 34, 34, 34, 34, 205, 63, 76, 196, 195, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 13, 61, 136, 138, 167, 135, 123, 119, 178, 225, 50, 34, 34, 34, 34, 41, 19, 230, 150, 49, 153, 153, 153, 34, 41, 68, 25, 34, 34, 34, 34, 34, 45, 192, 0, 61, 219, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 14, 24, 136, 222, 119, 183, 119, 119, 135, 163, 146, 34, 34, 34, 41, 19, 17, 230, 102, 34, 34, 34, 34, 34, 41, 67, 20, 25, 34, 34, 34, 34, 116, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 67, 216, 136, 25, 178, 151, 119, 119, 121, 57, 34, 34, 34, 41, 19, 230, 110, 58, 34, 34, 34, 34, 34, 34, 45, 192, 3, 220, 205, 146, 34, 145, 203, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 211, 136, 136, 231, 138, 55, 119, 119, 115, 98, 34, 34, 34, 163, 51, 234, 221, 227, 170, 34, 34, 34, 34, 41, 28, 253, 221, 219, 223, 196, 68, 77, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 174, 136, 136, 231, 121, 57, 127, 255, 225, 34, 34, 34, 46, 51, 51, 51, 51, 51, 227, 146, 34, 34, 34, 35, 204, 204, 204, 204, 68, 68, 76, 241, 176, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 17, 136, 136, 231, 119, 31, 255, 249, 226, 34, 34, 41, 51, 238, 17, 17, 17, 17, 19, 98, 34, 34, 34, 35, 17, 17, 17, 17, 17, 17, 31, 252, 76, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 17, 136, 136, 231, 135, 17, 255, 250, 162, 34, 34, 147, 49, 17, 17, 17, 17, 17, 19, 162, 34, 34, 34, 35, 17, 17, 17, 17, 17, 17, 17, 17, 31, 77, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 174, 136, 136, 25, 119, 154, 39, 118, 18, 34, 41, 62, 225, 17, 17, 17, 17, 17, 30, 162, 34, 34, 34, 35, 17, 17, 17, 17, 17, 17, 17, 17, 17, 244, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 211, 136, 136, 222, 123, 131, 151, 123, 57, 34, 147, 163, 238, 225, 17, 17, 17, 17, 30, 226, 34, 34, 34, 19, 17, 17, 17, 17, 31, 17, 17, 17, 17, 28, 192, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 67, 216, 136, 138, 171, 185, 187, 123, 211, 238, 58, 211, 238, 17, 30, 225, 17, 17, 30, 51, 169, 153, 163, 51, 17, 17, 17, 17, 31, 241, 17, 193, 17, 17, 67, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 14, 24, 136, 136, 174, 39, 187, 119, 110, 170, 216, 19, 17, 17, 238, 17, 17, 17, 30, 234, 227, 51, 234, 211, 17, 17, 17, 17, 17, 255, 31, 241, 17, 17, 67, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 13, 61, 72, 136, 141, 238, 170, 19, 29, 221, 77, 62, 17, 17, 17, 17, 17, 17, 30, 224, 77, 170, 174, 51, 241, 17, 17, 17, 17, 17, 31, 17, 17, 17, 67, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 150, 34, 38, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 105, 236, 233, 96, 0, 0, 0, 0, 0, 110, 206, 170, 174, 198, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 101, 42, 187, 186, 46, 96, 0, 0, 0, 9, 35, 187, 17, 17, 182, 201, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 197, 129, 17, 23, 19, 37, 0, 0, 0, 156, 129, 24, 17, 26, 177, 92, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 108, 49, 113, 17, 139, 17, 142, 80, 0, 6, 40, 17, 24, 17, 24, 17, 21, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 234, 17, 184, 17, 184, 17, 24, 201, 0, 14, 49, 17, 186, 162, 232, 17, 17, 41, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 193, 17, 29, 170, 216, 136, 17, 188, 0, 98, 24, 183, 174, 47, 242, 81, 27, 86, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 49, 17, 181, 169, 229, 187, 119, 28, 144, 149, 27, 129, 226, 48, 3, 37, 138, 162, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 14, 187, 187, 201, 0, 110, 225, 17, 19, 224, 235, 17, 24, 195, 0, 0, 246, 17, 172, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 12, 184, 131, 80, 0, 0, 203, 17, 186, 44, 44, 91, 131, 96, 150, 48, 146, 17, 162, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 14, 177, 26, 144, 9, 144, 156, 50, 206, 229, 94, 236, 34, 144, 194, 32, 102, 17, 86, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 49, 19, 80, 156, 38, 98, 197, 85, 238, 229, 85, 94, 195, 37, 44, 43, 17, 41, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 193, 24, 46, 43, 38, 206, 229, 92, 197, 236, 238, 194, 34, 242, 181, 17, 21, 32, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 195, 17, 138, 59, 201, 204, 204, 206, 68, 67, 34, 44, 204, 156, 161, 26, 34, 48, 0, 0, 0, 0, 0, 0, 0, 0, 57, 48, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 98, 49, 17, 21, 94, 37, 119, 52, 68, 76, 227, 68, 236, 246, 204, 204, 243, 0, 0, 0, 0, 0, 0, 0, 3, 0, 37, 35, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 226, 90, 194, 156, 35, 34, 34, 84, 68, 53, 52, 140, 198, 98, 198, 48, 0, 0, 0, 0, 0, 0, 0, 46, 99, 231, 249, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 82, 46, 226, 36, 117, 162, 231, 53, 130, 227, 140, 68, 68, 70, 201, 0, 0, 0, 0, 0, 98, 249, 247, 227, 98, 32, 0, 9, 240, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 195, 68, 68, 43, 51, 190, 85, 53, 58, 228, 82, 136, 136, 132, 92, 48, 0, 0, 246, 153, 247, 99, 47, 32, 15, 32, 3, 108, 201, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 92, 68, 119, 116, 227, 67, 163, 188, 68, 119, 68, 230, 68, 68, 68, 140, 96, 153, 57, 231, 35, 104, 32, 54, 32, 3, 195, 252, 45, 38, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 39, 119, 68, 68, 174, 68, 68, 50, 202, 68, 68, 34, 229, 85, 226, 207, 57, 101, 105, 247, 32, 146, 96, 9, 195, 57, 204, 198, 221, 108, 48, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 46, 55, 119, 58, 194, 116, 174, 238, 92, 236, 167, 207, 98, 34, 105, 0, 15, 87, 32, 242, 96, 15, 192, 9, 194, 252, 234, 189, 221, 220, 240, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 105, 92, 44, 229, 149, 229, 197, 94, 206, 238, 94, 240, 0, 0, 0, 0, 3, 34, 96, 242, 32, 3, 198, 194, 229, 27, 137, 137, 214, 44, 32, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 202, 94, 83, 115, 162, 172, 0, 0, 0, 0, 0, 0, 6, 98, 46, 44, 44, 104, 170, 138, 116, 186, 92, 204, 105, 48, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 108, 194, 202, 174, 194, 38, 0, 0, 0, 0, 0, 0, 9, 194, 68, 66, 37, 212, 120, 168, 168, 204, 41, 48, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 204, 238, 238, 82, 96, 0, 0, 0, 0, 0, 3, 150, 46, 68, 69, 202, 184, 122, 226, 207, 144, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 98, 85, 85, 236, 0, 0, 0, 0, 0, 133, 44, 238, 230, 68, 68, 37, 94, 82, 105, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 14, 229, 85, 229, 0, 0, 0, 57, 110, 46, 74, 213, 140, 68, 68, 92, 38, 243, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 74, 208, 13, 19, 49, 17, 51, 29, 3, 17, 121, 23, 153, 226, 233, 156, 114, 34, 148, 68, 68, 24, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 222, 62, 58, 51, 166, 49, 17, 54, 102, 119, 247, 210, 34, 41, 41, 39, 241, 18, 113, 68, 216, 139, 207, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 72, 0, 0, 0, 0, 0, 0, 0, 222, 58, 34, 227, 98, 34, 147, 30, 51, 97, 146, 235, 153, 238, 157, 121, 65, 23, 76, 193, 75, 136, 136, 140, 208, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 161, 51, 51, 62, 160, 0, 0, 0, 0, 163, 230, 34, 34, 110, 34, 41, 163, 238, 105, 153, 214, 46, 153, 103, 241, 29, 143, 18, 153, 33, 248, 136, 136, 141, 192, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 163, 49, 212, 221, 209, 51, 160, 0, 0, 163, 230, 34, 34, 34, 35, 166, 106, 150, 51, 34, 34, 146, 153, 124, 119, 31, 65, 212, 34, 34, 47, 216, 136, 136, 139, 64, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 78, 61, 136, 136, 136, 136, 141, 62, 64, 211, 233, 34, 34, 34, 34, 42, 54, 169, 191, 174, 219, 41, 119, 116, 121, 34, 34, 145, 199, 34, 34, 47, 24, 136, 136, 141, 192, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 4, 49, 136, 136, 132, 221, 216, 136, 129, 49, 54, 34, 34, 34, 34, 34, 41, 57, 154, 121, 249, 155, 99, 199, 114, 34, 34, 34, 34, 34, 34, 34, 44, 67, 136, 136, 143, 16, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 131, 24, 136, 141, 238, 170, 30, 168, 132, 62, 146, 34, 34, 34, 34, 34, 41, 54, 41, 185, 102, 22, 106, 201, 34, 34, 34, 34, 34, 34, 34, 34, 148, 252, 56, 136, 244, 48, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 30, 136, 136, 174, 39, 123, 119, 110, 211, 18, 34, 34, 34, 34, 34, 38, 227, 25, 150, 102, 58, 146, 34, 20, 25, 34, 34, 34, 34, 34, 34, 34, 253, 129, 76, 196, 195, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 13, 52, 136, 138, 167, 135, 123, 119, 185, 58, 34, 34, 34, 34, 34, 154, 62, 166, 150, 62, 169, 153, 153, 34, 41, 68, 25, 34, 34, 34, 34, 34, 39, 192, 0, 61, 219, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 1, 24, 136, 222, 119, 183, 119, 119, 147, 162, 34, 34, 34, 34, 110, 49, 97, 230, 102, 34, 34, 34, 34, 34, 41, 67, 20, 25, 34, 34, 34, 34, 116, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 67, 216, 136, 25, 178, 151, 119, 119, 234, 34, 34, 34, 34, 110, 49, 17, 238, 58, 34, 34, 34, 34, 34, 34, 39, 240, 3, 220, 193, 146, 34, 145, 75, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 211, 136, 136, 231, 138, 55, 119, 118, 226, 34, 34, 34, 158, 58, 227, 234, 221, 238, 170, 34, 34, 34, 34, 38, 28, 253, 221, 219, 223, 68, 68, 77, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 174, 136, 136, 231, 121, 57, 127, 246, 162, 34, 34, 33, 51, 51, 51, 51, 51, 62, 227, 98, 34, 34, 34, 35, 204, 204, 204, 196, 68, 68, 68, 241, 176, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 17, 136, 136, 231, 119, 31, 255, 118, 226, 34, 41, 51, 62, 225, 17, 17, 17, 17, 19, 98, 34, 34, 34, 35, 17, 17, 17, 17, 17, 17, 17, 252, 76, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 17, 136, 136, 231, 71, 26, 255, 247, 58, 34, 163, 161, 225, 17, 17, 17, 17, 17, 19, 98, 34, 34, 34, 35, 17, 17, 17, 17, 17, 17, 17, 17, 31, 77, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 174, 136, 136, 25, 119, 214, 39, 119, 33, 51, 237, 222, 225, 17, 17, 17, 17, 17, 30, 162, 34, 34, 34, 35, 17, 17, 17, 17, 17, 17, 17, 17, 17, 244, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 211, 136, 136, 222, 123, 179, 103, 119, 183, 209, 221, 67, 238, 17, 17, 17, 17, 17, 30, 226, 34, 34, 34, 19, 17, 17, 17, 17, 31, 17, 17, 17, 17, 28, 192, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 67, 216, 136, 138, 171, 185, 187, 123, 185, 237, 221, 211, 238, 17, 30, 17, 17, 17, 30, 51, 105, 153, 99, 51, 17, 17, 17, 17, 31, 241, 17, 255, 17, 17, 67, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 1, 24, 136, 136, 174, 39, 187, 119, 110, 221, 216, 19, 17, 17, 238, 17, 17, 17, 30, 234, 227, 51, 234, 67, 17, 17, 17, 17, 17, 255, 31, 241, 17, 17, 67, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 13, 61, 72, 136, 141, 238, 170, 30, 29, 221, 77, 62, 17, 17, 17, 17, 17, 17, 30, 224, 77, 170, 30, 51, 241, 17, 17, 17, 17, 17, 31, 17, 17, 17, 67, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 105, 194, 34, 86, 0, 0, 0, 0, 0, 0, 3, 246, 111, 144, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 37, 184, 139, 210, 230, 0, 0, 0, 0, 6, 44, 101, 94, 194, 144, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 82, 184, 17, 17, 113, 210, 144, 0, 0, 0, 82, 91, 161, 17, 26, 207, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 200, 23, 17, 24, 177, 27, 41, 0, 0, 14, 88, 17, 129, 17, 187, 178, 96, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 146, 129, 27, 129, 27, 129, 17, 178, 96, 0, 85, 17, 17, 81, 17, 129, 27, 201, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 227, 17, 17, 210, 237, 136, 17, 21, 144, 6, 40, 17, 27, 170, 234, 161, 17, 172, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 40, 129, 140, 86, 156, 171, 119, 187, 32, 9, 168, 183, 138, 98, 110, 225, 17, 18, 144, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 40, 183, 213, 0, 6, 195, 17, 129, 38, 2, 184, 129, 18, 96, 3, 38, 170, 174, 240, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 33, 17, 38, 0, 0, 98, 17, 24, 85, 146, 129, 17, 226, 0, 0, 6, 171, 30, 240, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 33, 17, 38, 9, 230, 12, 58, 34, 44, 194, 34, 216, 195, 15, 144, 2, 161, 30, 240, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 43, 17, 41, 98, 85, 14, 44, 85, 85, 85, 85, 194, 32, 252, 195, 2, 161, 18, 144, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 90, 17, 178, 45, 89, 146, 85, 85, 204, 206, 85, 85, 207, 146, 226, 34, 17, 188, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 98, 177, 24, 177, 38, 46, 34, 194, 155, 181, 204, 34, 44, 60, 182, 225, 17, 102, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 42, 177, 26, 233, 44, 116, 221, 68, 77, 34, 197, 204, 242, 81, 17, 182, 35, 0, 0, 0, 0, 0, 0, 0, 0, 57, 48, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 101, 34, 34, 94, 45, 34, 197, 212, 77, 171, 68, 172, 47, 198, 86, 198, 48, 0, 0, 0, 0, 0, 0, 3, 0, 37, 35, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 226, 90, 172, 36, 181, 194, 196, 183, 85, 84, 76, 204, 44, 198, 48, 0, 0, 0, 0, 0, 0, 0, 38, 35, 103, 243, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 98, 164, 68, 68, 43, 219, 130, 201, 172, 252, 205, 172, 164, 68, 92, 96, 0, 0, 0, 0, 0, 98, 249, 247, 227, 98, 32, 0, 9, 240, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 45, 71, 119, 116, 205, 77, 85, 124, 189, 85, 84, 82, 136, 136, 74, 38, 0, 0, 0, 246, 153, 247, 99, 47, 32, 15, 32, 3, 108, 201, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 39, 68, 68, 68, 165, 68, 68, 222, 219, 68, 68, 102, 68, 68, 136, 172, 144, 63, 57, 228, 35, 104, 32, 54, 32, 3, 195, 252, 45, 38, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 146, 37, 157, 165, 34, 68, 218, 85, 85, 219, 68, 194, 88, 164, 133, 44, 243, 101, 41, 247, 32, 146, 96, 9, 195, 57, 204, 198, 221, 108, 48, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 153, 85, 89, 108, 156, 238, 236, 206, 236, 169, 47, 44, 204, 194, 243, 15, 87, 32, 242, 96, 15, 192, 9, 194, 252, 234, 189, 221, 220, 240, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 6, 45, 204, 206, 236, 204, 210, 144, 0, 0, 0, 0, 3, 34, 96, 242, 32, 3, 198, 204, 101, 20, 137, 137, 214, 44, 32, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 156, 46, 116, 77, 204, 41, 0, 0, 0, 0, 0, 0, 6, 98, 46, 44, 34, 234, 170, 136, 132, 186, 92, 204, 105, 48, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 46, 194, 44, 194, 144, 0, 0, 0, 0, 0, 0, 9, 194, 68, 66, 37, 148, 117, 138, 168, 204, 47, 48, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 206, 85, 85, 197, 0, 0, 0, 0, 0, 0, 3, 246, 46, 68, 69, 202, 184, 26, 226, 207, 144, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 156, 85, 85, 198, 0, 0, 0, 0, 0, 63, 44, 238, 246, 68, 68, 37, 94, 82, 105, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 98, 85, 85, 32, 0, 0, 0, 57, 98, 229, 74, 216, 172, 68, 68, 92, 194, 243, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 209, 160, 13, 19, 225, 30, 51, 29, 3, 223, 121, 23, 217, 226, 233, 188, 114, 34, 148, 68, 68, 16, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 4, 174, 58, 58, 51, 26, 225, 19, 150, 30, 31, 247, 210, 226, 41, 34, 39, 127, 18, 113, 68, 216, 139, 207, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 64, 0, 0, 0, 0, 0, 0, 13, 227, 22, 34, 19, 98, 34, 225, 238, 19, 17, 178, 235, 146, 46, 157, 121, 76, 71, 76, 193, 75, 136, 136, 140, 208, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 0, 174, 51, 51, 62, 160, 0, 0, 0, 65, 62, 98, 34, 34, 110, 34, 41, 19, 49, 41, 157, 158, 46, 155, 103, 241, 29, 63, 18, 153, 33, 248, 136, 136, 141, 192, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 0, 163, 49, 164, 221, 161, 51, 160, 0, 222, 49, 146, 34, 34, 34, 35, 161, 22, 99, 61, 183, 151, 146, 151, 119, 113, 31, 65, 212, 34, 34, 47, 216, 136, 136, 139, 64, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 0, 78, 58, 136, 136, 136, 136, 138, 62, 222, 58, 34, 34, 34, 34, 34, 33, 49, 173, 178, 169, 146, 41, 215, 116, 23, 34, 34, 145, 199, 34, 34, 47, 24, 136, 136, 141, 192, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 4, 49, 136, 136, 136, 221, 216, 136, 142, 58, 34, 34, 34, 34, 34, 34, 38, 50, 153, 121, 121, 107, 99, 247, 146, 34, 34, 34, 34, 34, 34, 34, 44, 72, 136, 136, 143, 16, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 67, 24, 136, 141, 238, 170, 30, 29, 238, 146, 34, 34, 34, 34, 34, 34, 41, 57, 121, 153, 161, 97, 170, 201, 34, 34, 34, 34, 34, 34, 34, 34, 156, 252, 56, 136, 28, 48, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 30, 136, 136, 17, 183, 123, 119, 163, 162, 34, 34, 34, 34, 34, 34, 145, 51, 25, 150, 102, 58, 146, 34, 20, 25, 34, 34, 34, 34, 34, 34, 34, 253, 49, 76, 196, 195, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 13, 52, 136, 138, 167, 135, 123, 123, 54, 34, 34, 34, 34, 34, 41, 19, 54, 102, 158, 62, 169, 153, 153, 34, 41, 68, 25, 34, 34, 34, 34, 34, 39, 192, 0, 61, 219, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 14, 24, 136, 222, 119, 183, 119, 118, 18, 34, 34, 34, 34, 145, 51, 29, 145, 62, 22, 34, 34, 34, 34, 34, 41, 67, 20, 25, 34, 34, 34, 34, 116, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 67, 216, 136, 25, 187, 151, 119, 122, 162, 34, 34, 34, 110, 49, 106, 166, 238, 58, 34, 34, 34, 34, 34, 34, 39, 240, 3, 220, 193, 146, 34, 145, 75, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 211, 136, 136, 231, 138, 55, 119, 121, 226, 34, 41, 19, 234, 105, 51, 234, 221, 238, 170, 34, 34, 34, 34, 38, 28, 253, 221, 219, 223, 196, 68, 77, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 174, 136, 136, 231, 121, 57, 127, 255, 30, 102, 19, 17, 51, 51, 51, 51, 51, 62, 227, 98, 34, 34, 34, 35, 204, 204, 204, 204, 68, 68, 68, 241, 176, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 17, 136, 136, 231, 119, 18, 255, 127, 246, 30, 232, 129, 62, 225, 17, 17, 17, 17, 19, 98, 34, 34, 34, 35, 17, 17, 17, 17, 17, 17, 31, 252, 76, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 17, 136, 136, 231, 135, 22, 255, 247, 123, 182, 168, 74, 225, 17, 17, 17, 17, 17, 19, 98, 34, 34, 34, 35, 17, 17, 17, 17, 17, 17, 17, 17, 31, 77, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 174, 136, 136, 25, 119, 102, 39, 119, 119, 126, 132, 222, 225, 17, 17, 17, 17, 17, 30, 162, 34, 34, 34, 35, 17, 17, 17, 17, 17, 17, 17, 17, 17, 244, 48, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 211, 136, 136, 222, 123, 147, 103, 119, 183, 145, 77, 67, 238, 17, 17, 17, 17, 17, 30, 226, 34, 34, 34, 19, 17, 17, 17, 17, 31, 17, 17, 17, 17, 28, 192, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 67, 216, 136, 138, 171, 185, 187, 123, 185, 237, 221, 211, 238, 17, 30, 17, 17, 17, 30, 51, 105, 153, 99, 51, 17, 17, 17, 17, 31, 241, 17, 241, 17, 17, 67, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 14, 24, 136, 136, 17, 183, 187, 119, 110, 221, 216, 19, 17, 17, 238, 17, 17, 17, 30, 234, 227, 51, 234, 211, 17, 17, 17, 17, 17, 255, 31, 241, 17, 17, 67, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 13, 61, 72, 136, 141, 238, 170, 30, 29, 221, 68, 62, 17, 17, 17, 17, 17, 17, 30, 224, 77, 170, 174, 51, 241, 17, 17, 17, 17, 17, 31, 17, 17, 17, 67, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 17, 221, 221, 77, 221, 170, 221, 221, 216, 142, 225, 17, 17, 17, 17, 17, 17, 30, 62, 51, 51, 51, 51, 241, 17, 17, 17, 17, 17, 17, 17, 17, 31, 192, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 67, 173, 221, 221, 221, 221, 221, 212, 136, 19, 17, 17, 17, 17, 17, 17, 17, 17, 238, 17, 19, 51, 51, 241, 17, 17, 17, 17, 17, 17, 17, 17, 20, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0, 0, 4, 49, 68, 221, 221, 221, 68, 136, 142, 49, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 19, 51, 51, 241, 17, 17, 17, 17, 17, 17, 17, 17, 207, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 4, 68, 68, 222, 61, 136, 136, 136, 136, 141, 51, 225, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 19, 49, 170, 241, 17, 17, 17, 17, 17, 17, 17, 28, 203, 51, 51, 51, 51, 51, 51, 51, 51, 51, 0, 0, 0, 0,
-    0, 0, 13, 51, 51, 51, 51, 51, 49, 221, 221, 209, 51, 51, 62, 17, 17, 17, 17, 17, 17, 17, 17, 17, 17, 19, 51, 51, 241, 17, 17, 17, 17, 17, 17, 31, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 203, 0, 0, 0,
-    0, 0, 19, 197, 85, 85, 85, 85, 195, 51, 51, 51, 197, 85, 195, 62, 17, 17, 17, 17, 17, 17, 17, 17, 17, 19, 51, 51, 241, 17, 17, 17, 17, 17, 31, 196, 165, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 164, 16, 0, 0,
-    0, 222, 53, 85, 85, 187, 187, 187, 187, 187, 187, 187, 187, 187, 187, 163, 62, 225, 17, 17, 17, 17, 17, 17, 17, 227, 51, 51, 193, 17, 17, 17, 17, 252, 196, 214, 102, 102, 102, 102, 102, 102, 102, 102, 102, 101, 85, 85, 204, 176, 0,
-    1, 60, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 204, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 68, 68, 76, 204, 68, 76, 165, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 90, 65, 0,
-    163, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 208,
-    4, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 68, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 0,
+static const uint16_t SAT_COL[64] = {RGB(0, 0, 0), RGB(240, 224, 192), RGB(248, 205, 114), RGB(218, 194, 166), RGB(235, 173, 132), RGB(191, 162, 141), RGB(202, 152, 97), RGB(211, 152, 45), RGB(170, 130, 80), RGB(158, 108, 45), RGB(123, 92, 67), RGB(123, 73, 49), RGB(103, 58, 41), RGB(85, 40, 36), RGB(67, 25, 34), RGB(66, 24, 34), RGB(0, 0, 0), RGB(242, 224, 188), RGB(240, 224, 192), RGB(248, 205, 114), RGB(218, 188, 162), RGB(232, 175, 132), RGB(199, 164, 138), RGB(208, 155, 98), RGB(221, 161, 45), RGB(188, 130, 44), RGB(171, 129, 89), RGB(153, 103, 46), RGB(124, 76, 48), RGB(96, 52, 39), RGB(69, 26, 34), RGB(67, 25, 34), RGB(0, 0, 0), RGB(240, 224, 192), RGB(248, 205, 114), RGB(249, 205, 108), RGB(233, 175, 135), RGB(232, 175, 132), RGB(200, 149, 103), RGB(213, 149, 39), RGB(210, 150, 37), RGB(156, 105, 56), RGB(124, 73, 50), RGB(121, 71, 47), RGB(164, 29, 85), RGB(95, 48, 39), RGB(67, 25, 34), RGB(63, 21, 33), RGB(0, 0, 0), RGB(240, 224, 192), RGB(248, 205, 114), RGB(249, 205, 108), RGB(232, 175, 132), RGB(210, 150, 37), RGB(200, 149, 103), RGB(213, 149, 39), RGB(166, 110, 46), RGB(124, 73, 50), RGB(164, 29, 85), RGB(102, 56, 39), RGB(110, 28, 54), RGB(82, 38, 35), RGB(67, 25, 34), RGB(63, 21, 33)};
+static const uint8_t SAT_PIC[3009] = {   /* as Stephen drew him, with pipes for his sitar: 102 wide, a colour a nibble, 0 clear; his head is
+                                                  * the rows above the pipes, 0 .. 23, and is drawn wherever along them he blows */
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 206, 238, 219, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 205, 182, 68, 109, 233, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 121, 153, 151, 0, 0, 0, 0, 0, 127, 149, 65, 17, 68, 110, 192, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 124, 250, 154, 207, 201, 0, 0, 0, 7, 245, 17, 113, 17, 100, 20, 220, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 249, 17, 17, 97, 141, 199, 0, 0, 125, 81, 17, 113, 17, 161, 17, 78, 144, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 127, 83, 17, 19, 81, 17, 173, 112, 0, 154, 17, 17, 74, 237, 161, 17, 26, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 245, 22, 49, 19, 81, 17, 26, 192, 0, 213, 19, 102, 173, 153, 206, 102, 118, 224, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 11, 145, 17, 131, 85, 51, 49, 17, 217, 7, 241, 101, 53, 232, 0, 11, 180, 17, 232, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 127, 49, 17, 139, 205, 165, 86, 99, 141, 9, 193, 17, 28, 176, 0, 8, 225, 17, 232, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 156, 17, 21, 215, 7, 191, 49, 17, 31, 155, 197, 81, 63, 136, 219, 0, 228, 17, 232, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 154, 104, 106, 112, 0, 9, 193, 21, 207, 253, 221, 223, 221, 11, 222, 187, 228, 22, 224, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 156, 17, 63, 0, 9, 112, 217, 221, 203, 187, 187, 187, 207, 200, 230, 238, 97, 28, 192, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 127, 17, 31, 112, 191, 192, 191, 203, 188, 221, 220, 188, 221, 235, 214, 68, 17, 190, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 13, 81, 28, 185, 248, 199, 251, 204, 205, 134, 141, 255, 253, 238, 158, 100, 109, 216, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 161, 19, 175, 136, 188, 221, 189, 246, 68, 77, 249, 68, 222, 189, 238, 219, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 216, 17, 19, 28, 159, 249, 136, 134, 68, 72, 136, 68, 174, 219, 171, 222, 176, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 125, 213, 85, 159, 159, 217, 223, 255, 180, 106, 93, 198, 173, 85, 85, 87, 236, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 156, 223, 255, 223, 244, 138, 95, 203, 154, 26, 198, 173, 119, 87, 117, 94, 176, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 251, 100, 68, 245, 138, 92, 141, 70, 152, 68, 188, 85, 85, 87, 222, 144, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 127, 148, 70, 102, 201, 69, 132, 109, 136, 68, 68, 222, 204, 204, 238, 184, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 203, 70, 68, 68, 141, 68, 68, 139, 187, 204, 132, 235, 188, 187, 144, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 148, 189, 204, 220, 188, 219, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 248, 220, 205, 188, 204, 159, 144, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 159, 141, 148, 70, 207, 217, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 238, 238, 238, 238, 238, 238, 238, 238, 238, 255, 255, 255, 240, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 225, 46, 18, 225, 46, 18, 225, 46, 18, 242, 63, 35, 240, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 225, 46, 18, 225, 46, 18, 225, 46, 18, 242, 63, 35, 240, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 225, 46, 18, 225, 46, 18, 225, 46, 18, 242, 63, 35, 240, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 14, 238, 204, 204, 204, 204, 204, 204, 204, 204, 170, 170, 174, 238, 224, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 229, 229, 236, 204, 204, 204, 204, 204, 204, 204, 170, 170, 228, 228, 238, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 14, 85, 229, 94, 18, 225, 46, 18, 225, 46, 18, 225, 46, 68, 228, 78, 224, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 14, 86, 102, 110, 18, 225, 46, 18, 225, 46, 18, 225, 46, 70, 102, 110, 78, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 238, 229, 229, 238, 18, 225, 46, 18, 225, 46, 18, 231, 126, 228, 228, 228, 68, 224, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 14, 229, 94, 238, 46, 18, 225, 46, 18, 225, 46, 18, 238, 238, 78, 238, 68, 68, 64, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 238, 85, 85, 225, 46, 18, 225, 46, 18, 225, 46, 119, 238, 68, 68, 68, 68, 68, 78, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 14, 229, 85, 85, 225, 46, 18, 225, 46, 18, 231, 126, 238, 238, 238, 68, 68, 68, 68, 68, 224, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 14, 238, 85, 85, 85, 225, 46, 18, 225, 46, 18, 238, 238, 85, 68, 238, 228, 68, 68, 68, 68, 78, 224, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 14, 85, 85, 85, 85, 225, 46, 18, 225, 46, 119, 229, 85, 85, 68, 224, 238, 228, 68, 68, 68, 68, 224, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 229, 85, 85, 85, 85, 225, 46, 18, 231, 126, 238, 229, 85, 85, 78, 0, 0, 230, 68, 68, 68, 68, 78, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 229, 85, 85, 85, 102, 225, 46, 18, 238, 238, 85, 85, 85, 85, 238, 0, 0, 14, 102, 68, 68, 68, 78, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 229, 85, 85, 102, 224, 225, 46, 119, 238, 229, 85, 85, 85, 85, 224, 0, 0, 0, 14, 102, 68, 68, 78, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 14, 85, 86, 238, 238, 231, 126, 238, 238, 238, 238, 238, 238, 238, 237, 221, 221, 223, 255, 238, 100, 68, 224, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 157, 238, 238, 219, 187, 238, 238, 187, 190, 148, 68, 68, 68, 78, 153, 153, 153, 153, 153, 153, 238, 238, 253, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 9, 253, 170, 170, 187, 187, 187, 187, 187, 190, 148, 68, 68, 68, 78, 153, 153, 153, 153, 153, 153, 153, 153, 155, 248, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 143, 218, 170, 170, 187, 187, 187, 187, 187, 189, 148, 68, 68, 68, 78, 153, 153, 153, 153, 153, 153, 153, 153, 153, 191, 80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 221, 170, 170, 170, 187, 187, 187, 187, 187, 189, 212, 68, 68, 68, 190, 153, 153, 153, 153, 155, 153, 153, 153, 153, 157, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 250, 170, 173, 218, 187, 189, 187, 187, 187, 189, 238, 150, 102, 158, 238, 153, 153, 153, 153, 155, 185, 153, 187, 153, 153, 245, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 250, 170, 170, 221, 187, 221, 187, 187, 187, 189, 217, 222, 238, 217, 126, 153, 153, 153, 153, 153, 187, 155, 185, 153, 153, 245, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 8, 250, 170, 170, 173, 187, 187, 187, 187, 187, 189, 208, 120, 153, 189, 238, 185, 153, 153, 153, 153, 153, 155, 153, 153, 153, 245, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 221, 170, 170, 170, 187, 187, 187, 187, 187, 189, 237, 238, 238, 238, 238, 185, 153, 153, 153, 153, 153, 153, 153, 153, 155, 208, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 159, 170, 170, 170, 187, 187, 187, 187, 187, 187, 221, 187, 190, 238, 238, 185, 153, 153, 153, 153, 153, 153, 153, 153, 159, 128, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 13, 218, 170, 170, 187, 187, 187, 187, 187, 187, 187, 187, 190, 238, 238, 185, 153, 153, 153, 153, 153, 153, 153, 153, 219, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    0, 0, 0, 8, 136, 136, 136, 136, 136, 136, 136, 136, 136, 136, 221, 170, 170, 187, 187, 187, 187, 187, 187, 187, 187, 190, 235, 153, 185, 153, 153, 153, 153, 153, 153, 153, 157, 216, 85, 85, 85, 85, 85, 85, 85, 85, 85, 0, 0, 0, 0,
+    0, 0, 8, 223, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 253, 170, 187, 187, 187, 187, 187, 187, 187, 187, 190, 238, 238, 185, 153, 153, 153, 153, 153, 153, 155, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 216, 0, 0, 0,
+    0, 0, 175, 220, 204, 204, 204, 204, 204, 204, 204, 204, 204, 204, 204, 223, 221, 187, 187, 187, 187, 187, 187, 187, 187, 190, 238, 238, 185, 153, 153, 153, 153, 153, 155, 223, 202, 170, 170, 170, 170, 170, 170, 170, 170, 170, 170, 207, 144, 0, 0,
+    0, 141, 220, 204, 204, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 51, 159, 219, 187, 187, 187, 187, 187, 187, 187, 222, 238, 238, 217, 153, 153, 153, 153, 189, 223, 131, 51, 51, 51, 51, 51, 51, 51, 51, 51, 58, 170, 170, 221, 128, 0,
+    10, 253, 204, 204, 204, 204, 204, 204, 204, 204, 204, 204, 204, 204, 204, 204, 204, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 255, 255, 253, 221, 255, 253, 202, 170, 170, 170, 170, 170, 170, 170, 170, 170, 170, 170, 170, 170, 172, 249, 0,
+    159, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 238, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 128,
+    8, 136, 136, 136, 136, 136, 136, 136, 136, 136, 136, 136, 136, 136, 136, 136, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 119, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85, 0,
 };
 static const uint16_t SAT_NOTE[2][12] = {{0x0, 0x6, 0x1c, 0x34, 0x24, 0xc, 0x8, 0xe, 0xe, 0x6, 0x0, 0x0}, {0x1c0, 0x3fe, 0x106, 0x106, 0x102, 0x182, 0x182, 0x1e2, 0x1f3, 0xfb, 0x71, 0x0}};
-static void satyr_body(int32_t oy)               /* nodding as he plays, and the notes he lets go of */
+static void sat_note(int i, int32_t nx, int32_t ny, uint32_t a)
 {
-    static const uint8_t NOD[4] = {0, 1, 2, 1};
-    const int32_t k = NOD[sat_t & 3u] * 49;
+    int32_t x, y;
+    for (y = 0; y < 12; y++)
+        for (x = 0; x < 14; x++)
+            if (SAT_NOTE[i][y] >> x & 1)
+                px_blend(nx + x, ny + y, RGB(176, 28, 92), a);
+}
+static void sat_ring(int32_t oy, int front)      /* CIRCLE: the notes go round him as the pipes go round you, faint behind him */
+{
+    int i;
+    for (i = 0; i < 4; i++) {
+        const float a = FM_TWO_PI * (sat_ang + 0.25f * (float)i), z = fm_cosf(a);
+        if ((z >= 0.0f) == front)
+            sat_note(i & 1, 159 + (int32_t)(54.0f * fm_sinf(a)), 6 + (int32_t)(12.0f * z) + oy, (uint32_t)(11.0f + 5.0f * z));
+    }
+}
+static void satyr_body(int32_t oy)               /* his head goes along the pipes to the note, and the notes he lets go of */
+{
+    const int ring = en_ped_k[EN_SAT][2] > 0;
     int32_t x, y, i;
+    if (ring)
+        sat_ring(oy, 0);
     for (y = 0; y < 59; y++) {
-        const uint8_t *r = &SAT_PIC[(y < 49 ? k + y : 98 + y) * 51];
+        const uint8_t *r = &SAT_PIC[y * 51];
         for (x = 0; x < 102; x++) {
             const uint32_t c = x & 1 ? r[x >> 1] & 15u : (uint32_t)r[x >> 1] >> 4;
             if (c)
-                px_blend(114 + x, y - 10 + oy, SAT_COL[c + (y >= 28 ? 32u : 0u) + (x >= 56 ? 16u : 0u)], 16u);
+                px_blend(114 + x + (y < 24 ? sat_hx : 0), y - 10 + oy, SAT_COL[c + (y >= 28 ? 32u : 0u) + (x >= 56 ? 16u : 0u)], 16u);
         }
     }
-    for (i = 0; i < 2; i++) {                    /* (up they go, swaying, in and out like breath) */
+    if (ring)
+        sat_ring(oy, 1);
+    for (i = 0; i < 2 && !ring; i++) {           /* (up they go, swaying, in and out like breath) */
         const int32_t p = (int32_t)((sat_t + 12u * (uint32_t)i) % 24u), a = p < 4 ? 4 * p + 4 : p > 17 ? 2 * (24 - p) + 2 : 16;
         const int32_t nx = (i ? 213 : 115) + (int32_t)("011222110011222110011222"[p] - '0'), ny = (i ? 7 : 12) - p * 14 / 23;
-        for (y = 0; y < 12; y++)
-            for (x = 0; x < 14; x++)
-                if (SAT_NOTE[i][y] >> x & 1)
-                    px_blend(nx + x, ny + y + oy, RGB(176, 28, 92), (uint32_t)(a > 16 ? 16 : a));
+        sat_note(i, nx, ny + oy, (uint32_t)(a > 16 ? 16 : a));
     }
 }
-static void ped_satyr(void)                      /* Satyr's (Stephen's drawing): his name, and a satyr on a rug, lost in his sitar */
+static void ped_satyr(void)                      /* Pan's (Stephen's drawing): his name, and a satyr on a rug, lost in his pipes */
 {
+    /* (his name pans: over to him and back, once round of the picture's steps, and behind his notes) */
+    const int32_t x = 10 + (int32_t)(21.0f * (1.0f - fm_cosf(FM_TWO_PI * (float)sat_t / 24.0f)) + 0.5f);
+    cv_text(x + 2, 14, &FONT_UM, "PAN", C_WHITE);
+    cv_text(x, 12, &FONT_UM, "PAN", PED_INK);
+    cv_text(x + 1, 12, &FONT_UM, "PAN", PED_INK);
     satyr_body(0);
-    cv_text(12, 14, &FONT_UM, "SATYR", C_WHITE);
-    cv_text(10, 12, &FONT_UM, "SATYR", PED_INK);
-    cv_text(11, 12, &FONT_UM, "SATYR", PED_INK);
 }
 static void draw_ped_foot(void)                  /* .. and its foot, where the knob strip is */
 {
@@ -6036,7 +6212,7 @@ static void draw_ped_foot(void)                  /* .. and its foot, where the k
         ped_snail(ped_trip >> 1);
     if (hot)
         caps(t, PED_HELP[en_pedal][ui.touched], sizeof t);
-    if (en_pedal >= EN_LION && en_pedal != EN_MOG && (hot || live || en_pedal == EN_SAT))   /* (an edge, to stand clear of his grid, or of Satyr) */
+    if (en_pedal >= EN_LION && en_pedal != EN_MOG && (hot || live || en_pedal == EN_SAT))   /* (an edge, to stand clear of his grid, or of Pan) */
         for (k = 0; k < 9; k++)
             if (en_pedal >= EN_MOG ? k != 4 : k & 1)
                 text_c(119 + k % 3, 45 + k / 3, &FONT_XS, hot ? t : live ? "PRESETS: CHANGE PEDAL" : s.card && s.state < 3u ? ST[2] : ST[s.state > 2u ? 2u : s.state],
@@ -6525,6 +6701,8 @@ static void leds(void)
         for (q = 1; q < EN_NPED; q++)            /* (the pedals on; Snail's two, while they have something to do) */
             if (en_chain >> q & 1u)
                 k |= 1u << STEP_KEY[q - 1];
+        if (ped_pre >= 0 && en_chain == pre_on(ped_pre))   /* (and the preset playing) */
+            k |= 1u << STEP_KEY[NPED - 1 + ped_pre];
         if (en_chain >> 2 & 1u)
             k |= (en_ped_kept ? 0u : 1u << STEP_KEY[15]) | (en_ped_kept || (en_pedal == 2 && en_ped_wah > 0.01f) ? 1u << STEP_KEY[14] : 0u);
 #else
